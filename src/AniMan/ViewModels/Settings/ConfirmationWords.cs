@@ -14,5 +14,7 @@ internal static class ConfirmationWords
         "zetsumetsu", "saishuukai", "kanketsuhen", "soushitsu", "monowasure"
     ];
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5394:Do not use insecure randomness",
+        Justification = "Picks which word the user types to confirm; nothing secret depends on it (AM-121).")]
     public static string GetRandom() => Words[Random.Shared.Next(Words.Length)];
 }

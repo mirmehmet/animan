@@ -11,10 +11,10 @@ public sealed class DataManagementService(
     IDbContextFactory<CatalogDbContext> catalogFactory,
     StoragePaths storagePaths,
     ILogger<DataManagementService> logger,
-    ISettingsService? settingsService = null) : IDataManagementService
+    ISettingsService settingsService) : IDataManagementService
 {
-    private static readonly string[] PreservedSettingKeys =
-        ["Theme", "Language", "FontFamily", "StartupPage", "CacheRefreshDays"];
+    // Preferences survive a reset; records about the deleted data (last backup, repair marker) do not.
+    private static readonly string[] PreservedSettingKeys = [.. SettingKeys.Preferences];
 
     public async Task<Result> ResetAllDataAsync(CancellationToken ct = default)
     {
@@ -31,7 +31,7 @@ public sealed class DataManagementService(
                     .Where(s => !s.IsDefault)
                     .ExecuteDeleteAsync(ct).ConfigureAwait(false);
                 await lib.Settings
-                    .Where(s => !PreservedSettingKeys.Contains(s.Key))
+                    .Where(s => !PreservedSettingKeys.Contains(s.Key) && !s.Key.StartsWith(SettingKeys.LibrarySortPrefix))
                     .ExecuteDeleteAsync(ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
             }
@@ -39,7 +39,8 @@ public sealed class DataManagementService(
             {
                 lib.LibraryItems.RemoveRange(lib.LibraryItems);
                 lib.TrackingStatuses.RemoveRange(lib.TrackingStatuses.Where(s => !s.IsDefault));
-                lib.Settings.RemoveRange(lib.Settings.Where(s => !PreservedSettingKeys.Contains(s.Key)));
+                lib.Settings.RemoveRange(lib.Settings.Where(s =>
+                    !PreservedSettingKeys.Contains(s.Key) && !s.Key.StartsWith(SettingKeys.LibrarySortPrefix)));
                 await lib.SaveChangesAsync(ct).ConfigureAwait(false);
             }
 
@@ -72,7 +73,7 @@ public sealed class DataManagementService(
 
                 CatalogService.ClearCaches();
             }, ct).ConfigureAwait(false);
-            (settingsService as SettingsService)?.InvalidateCache();
+            settingsService.InvalidateCache();
 
             if (Directory.Exists(storagePaths.CoversPath))
             {

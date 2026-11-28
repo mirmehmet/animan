@@ -16,8 +16,6 @@ public static class AppThemeManager
     /// <summary>Theme whose palette and accent are in the app resources; null before the first one.</summary>
     private static ApplicationTheme? _paletteTheme;
 
-    // Brand violet accent applied after every theme change.
-    private static readonly Color BrandAccent = Color.FromRgb(0x8B, 0x5C, 0xF6);
 
     public static ThemeMode Parse(string? stored) => stored?.Trim().ToLowerInvariant() switch
     {
@@ -220,15 +218,15 @@ public static class AppThemeManager
 
         // Override Wpf.Ui accent brushes with our brand violet so all controls
         // (NavigationView selection indicator, primary buttons, etc.) use it.
-        var accent      = Freeze(BrandAccent);
-        var accentLight = Freeze(Color.FromRgb(0xA7, 0x8B, 0xFA));
-        var accentDark  = Freeze(Color.FromRgb(0x6D, 0x28, 0xD9));
+        var accent      = Freeze(BrandColors.Accent);
+        var accentLight = Freeze(BrandColors.AccentLight);
+        var accentDark  = Freeze(BrandColors.AccentDark);
         var white       = Freeze(Colors.White);
 
-        res["SystemAccentColor"]          = BrandAccent;
-        res["SystemAccentColorPrimary"]   = BrandAccent;
-        res["SystemAccentColorSecondary"] = Color.FromRgb(0xA7, 0x8B, 0xFA);
-        res["SystemAccentColorTertiary"]  = Color.FromRgb(0x6D, 0x28, 0xD9);
+        res["SystemAccentColor"]          = BrandColors.Accent;
+        res["SystemAccentColorPrimary"]   = BrandColors.Accent;
+        res["SystemAccentColorSecondary"] = BrandColors.AccentLight;
+        res["SystemAccentColorTertiary"]  = BrandColors.AccentDark;
         res["SystemAccentColorBrush"]     = accent;
 
         // Wpf.Ui layered accent brushes (used by NavigationView, Button primary, etc.)

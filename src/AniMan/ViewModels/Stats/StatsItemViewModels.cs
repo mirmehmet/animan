@@ -82,17 +82,5 @@ public static class StatusColors
         _ => 5
     };
 
-    // Validated with the dataviz palette checker in both themes, in display order
-    // (violet, aqua, yellow, red, blue): lightness band, chroma, colour-blind separation
-    // >= 8 ΔE and normal-vision >= 15 ΔE between neighbours. Yellow sits at 2.99:1 on the
-    // light surface, so the chart always shows the legend with names and counts.
-    // These brushes do not switch with the theme, so one set has to pass both.
-    private static MediaColor Default(int statusId) => statusId switch
-    {
-        TrackingStatusIds.Completed => MediaColor.FromRgb(0x1B, 0xA6, 0x75),   // aqua
-        TrackingStatusIds.OnHold => MediaColor.FromRgb(0xC9, 0x85, 0x00),      // yellow
-        TrackingStatusIds.Dropped => MediaColor.FromRgb(0xDC, 0x4F, 0x6E),     // red
-        TrackingStatusIds.PlanToWatch or TrackingStatusIds.PlanToRead => MediaColor.FromRgb(0x31, 0x80, 0xDD), // blue
-        _ => MediaColor.FromRgb(0x8B, 0x5C, 0xF6)                               // violet: in progress / custom
-    };
+    private static MediaColor Default(int statusId) => Theming.StatusPalette.ForChart(statusId);
 }

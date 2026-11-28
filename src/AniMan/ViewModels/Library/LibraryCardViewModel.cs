@@ -4,6 +4,7 @@ using System.Windows.Media.Imaging;
 using AniMan.Core.Domain.Enums;
 using AniMan.Core.Library;
 using AniMan.Imaging;
+using AniMan.Theming;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AniMan.ViewModels.Library;
@@ -11,24 +12,6 @@ namespace AniMan.ViewModels.Library;
 public partial class LibraryCardViewModel : ObservableObject, ILibraryEntry
 {
     private static readonly ConcurrentDictionary<(string Hex, double Factor), SolidColorBrush> BrushCache = new();
-
-    private static readonly SolidColorBrush BgStatus12  = FrozenBrush(0x2a, 0x18, 0x40);
-    private static readonly SolidColorBrush BgStatus3   = FrozenBrush(0x0e, 0x2e, 0x20);
-    private static readonly SolidColorBrush BgStatus4   = FrozenBrush(0x2e, 0x24, 0x10);
-    private static readonly SolidColorBrush BgStatus5   = FrozenBrush(0x2e, 0x10, 0x10);
-    private static readonly SolidColorBrush BgStatusDef = FrozenBrush(0x1e, 0x1c, 0x28);
-
-    private static readonly SolidColorBrush FgStatus12  = FrozenBrush(0x90, 0x60, 0xc8);
-    private static readonly SolidColorBrush FgStatus3   = FrozenBrush(0x30, 0x90, 0x60);
-    private static readonly SolidColorBrush FgStatus4   = FrozenBrush(0x8a, 0x70, 0x20);
-    private static readonly SolidColorBrush FgStatus5   = FrozenBrush(0x80, 0x30, 0x30);
-    private static readonly SolidColorBrush FgStatusDef = FrozenBrush(0x5a, 0x54, 0x78);
-
-    private static readonly SolidColorBrush AccStatus12  = FrozenBrush(0x70, 0x40, 0xa8);
-    private static readonly SolidColorBrush AccStatus3   = FrozenBrush(0x1a, 0x60, 0x40);
-    private static readonly SolidColorBrush AccStatus4   = FrozenBrush(0x70, 0x58, 0x20);
-    private static readonly SolidColorBrush AccStatus5   = FrozenBrush(0x60, 0x20, 0x20);
-    private static readonly SolidColorBrush AccStatusDef = FrozenBrush(0x38, 0x30, 0x50);
 
     public int LibraryItemId { get; init; }
     public int MalId { get; init; }
@@ -77,36 +60,15 @@ public partial class LibraryCardViewModel : ObservableObject, ILibraryEntry
 
     public Brush StatusBackground => StatusColor is not null
         ? DimBrush(StatusColor, 0.15)
-        : StatusId switch
-        {
-            1 or 2 => BgStatus12,
-            3      => BgStatus3,
-            4      => BgStatus4,
-            5      => BgStatus5,
-            _      => BgStatusDef
-        };
+        : StatusPalette.ForCard(StatusId).Background;
 
     public Brush StatusForeground => StatusColor is not null
         ? ParseHexBrush(StatusColor)
-        : StatusId switch
-        {
-            1 or 2 => FgStatus12,
-            3      => FgStatus3,
-            4      => FgStatus4,
-            5      => FgStatus5,
-            _      => FgStatusDef
-        };
+        : StatusPalette.ForCard(StatusId).Foreground;
 
     public Brush ProgressAccent => StatusColor is not null
         ? DimBrush(StatusColor, 0.6)
-        : StatusId switch
-        {
-            1 or 2 => AccStatus12,
-            3      => AccStatus3,
-            4      => AccStatus4,
-            5      => AccStatus5,
-            _      => AccStatusDef
-        };
+        : StatusPalette.ForCard(StatusId).Accent;
 
 
     // ── Color helpers ─────────────────────────────────────────────────────────
@@ -128,7 +90,7 @@ public partial class LibraryCardViewModel : ObservableObject, ILibraryEntry
             }
             catch
             {
-                return FgStatusDef;
+                return StatusPalette.FallbackForeground;
             }
         });
 
@@ -146,7 +108,7 @@ public partial class LibraryCardViewModel : ObservableObject, ILibraryEntry
             }
             catch
             {
-                return BgStatusDef;
+                return StatusPalette.FallbackBackground;
             }
         });
 }

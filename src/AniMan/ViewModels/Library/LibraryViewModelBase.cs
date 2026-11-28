@@ -141,7 +141,7 @@ public abstract partial class LibraryViewModelBase : ObservableObject
         ? _allItems.Count.ToString(LocalizationManager.Culture)
         : string.Format(LocalizationManager.Get("Library_ResultCount"), Items.Count, _allItems.Count);
 
-    private string SortSettingKey => $"LibrarySort.{_mediaType}";
+    private string SortSettingKey => SettingKeys.LibrarySort(_mediaType);
 
     /// <summary>Cover-size slider state, shared by the anime and manga pages.</summary>
     public LibraryLayoutViewModel Layout { get; }

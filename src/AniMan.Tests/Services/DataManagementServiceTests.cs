@@ -20,6 +20,7 @@ public class DataManagementServiceTests : IDisposable
     private readonly TestStorage _storage = new();
     private readonly StoragePaths _paths;
     private readonly DataManagementService _service;
+    private readonly Moq.Mock<Core.Interfaces.ISettingsService> _settings = new();
 
     public DataManagementServiceTests()
     {
@@ -30,7 +31,7 @@ public class DataManagementServiceTests : IDisposable
 
         _service = new DataManagementService(
             _libraryFactory, _catalogFactory, _paths,
-            NullLogger<DataManagementService>.Instance);
+            NullLogger<DataManagementService>.Instance, _settings.Object);
     }
 
     [Fact]
@@ -88,7 +89,11 @@ public class DataManagementServiceTests : IDisposable
                 new AppSetting { Key = "StartupPage", Value = "Anime" },
                 new AppSetting { Key = "FontFamily", Value = "Consolas" },
                 new AppSetting { Key = "CacheRefreshDays", Value = "14" },
+                new AppSetting { Key = "LibraryCardSize", Value = "3" },
+                new AppSetting { Key = "LibrarySort.Anime", Value = "TitleAsc" },
+                new AppSetting { Key = "LibrarySort.Manga", Value = "Recent" },
                 new AppSetting { Key = "LastBackupAt", Value = "2026-10-28T12:00:00Z" },
+                new AppSetting { Key = "Repair.FallbackStampedCurrent.v1", Value = "2026-11-27T00:00:00Z" },
                 new AppSetting { Key = "SomeTempKey", Value = "Ephemeral" }
             );
 
@@ -131,10 +136,17 @@ public class DataManagementServiceTests : IDisposable
             (await SettingValueAsync(lib, "StartupPage")).Should().Be("Anime");
             (await SettingValueAsync(lib, "FontFamily")).Should().Be("Consolas");
             (await SettingValueAsync(lib, "CacheRefreshDays")).Should().Be("14");
+            // Card size and sort order are preferences too (AM-102).
+            (await SettingValueAsync(lib, "LibraryCardSize")).Should().Be("3");
+            (await SettingValueAsync(lib, "LibrarySort.Anime")).Should().Be("TitleAsc");
+            (await SettingValueAsync(lib, "LibrarySort.Manga")).Should().Be("Recent");
 
             // Ephemeral settings purged
             (await lib.Settings.FindAsync(["LastBackupAt"])).Should().BeNull();
             (await lib.Settings.FindAsync(["SomeTempKey"])).Should().BeNull();
+            (await lib.Settings.FindAsync(["Repair.FallbackStampedCurrent.v1"])).Should().BeNull(
+                "the repair simply runs again on the empty library");
+            _settings.Verify(x => x.InvalidateCache(), Moq.Times.Once(), "cached settings are re-read after the reset");
         }
 
         // 5. Assert: Catalog data completely purged
@@ -166,7 +178,7 @@ public class DataManagementServiceTests : IDisposable
     {
         var service = new DataManagementService(
             _libraryFactory, new ThrowingFactory<CatalogDbContext>(), _paths,
-            NullLogger<DataManagementService>.Instance);
+            NullLogger<DataManagementService>.Instance, _settings.Object);
 
         var result = await service.ResetAllDataAsync();
 

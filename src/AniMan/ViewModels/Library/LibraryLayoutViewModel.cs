@@ -4,6 +4,7 @@ using System.Windows.Threading;
 using AniMan.Core.Interfaces;
 using AniMan.Core.Library;
 using CommunityToolkit.Mvvm.ComponentModel;
+using AniMan.Core.Common;
 
 namespace AniMan.ViewModels.Library;
 
@@ -15,7 +16,7 @@ namespace AniMan.ViewModels.Library;
 /// </summary>
 public sealed partial class LibraryLayoutViewModel : ObservableObject
 {
-    private const string SettingKey = "LibraryCardSize";
+    private const string SettingKey = SettingKeys.LibraryCardSize;
     private static readonly TimeSpan ReloadDelay = TimeSpan.FromMilliseconds(300);
 
     private readonly ISettingsService _settings;

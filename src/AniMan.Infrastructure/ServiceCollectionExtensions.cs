@@ -18,24 +18,19 @@ public static class ServiceCollectionExtensions
 {
     private const long MaxCoverResponseBytes = 10L * 1024 * 1024; // 10 MB
 
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, string appDataPath)
+    /// <param name="paths">Where the databases and covers are; the caller creates the folders.</param>
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, StoragePaths paths)
     {
-        var catalogPath = Path.Combine(appDataPath, "catalog.db");
-        var libraryPath = Path.Combine(appDataPath, "library.db");
-        var coversPath = Path.Combine(appDataPath, "covers");
-
-        Directory.CreateDirectory(coversPath);
-
         var catalogConnectionString = new SqliteConnectionStringBuilder
         {
-            DataSource = catalogPath,
+            DataSource = paths.CatalogDbPath,
             DefaultTimeout = 30,
             ForeignKeys = true
         }.ToString();
 
         var libraryConnectionString = new SqliteConnectionStringBuilder
         {
-            DataSource = libraryPath,
+            DataSource = paths.LibraryDbPath,
             DefaultTimeout = 30,
             ForeignKeys = true
         }.ToString();
@@ -50,7 +45,7 @@ public static class ServiceCollectionExtensions
         services.AddDbContextFactory<LibraryDbContext>(options =>
             options.UseSqlite(libraryConnectionString).AddInterceptors(pragmaInterceptor, libraryWrites));
 
-        services.AddSingleton(new StoragePaths(appDataPath, coversPath));
+        services.AddSingleton(paths);
         services.AddSingleton<ISettingsService, SettingsService>();
         services.AddSingleton<TenraiRateLimiter>();
 
@@ -59,7 +54,7 @@ public static class ServiceCollectionExtensions
             client.BaseAddress = new Uri("https://api.tenrai.org/v1/");
             client.DefaultRequestHeaders.Add("Accept", "application/json");
             client.Timeout = TimeSpan.FromSeconds(30);
-        });
+        }).UseLongLivedHandler();
 
         services.AddSingleton<AniListRateLimiter>();
         services.AddHttpClient<AniListClient>(client =>
@@ -67,7 +62,7 @@ public static class ServiceCollectionExtensions
             client.BaseAddress = new Uri("https://graphql.anilist.co");
             client.DefaultRequestHeaders.Add("Accept", "application/json");
             client.Timeout = TimeSpan.FromSeconds(30);
-        });
+        }).UseLongLivedHandler();
 
         // Only the fallback pair is injectable: the concrete clients are registered above
         // as themselves, so nothing can accidentally bind straight to a single source.
@@ -81,7 +76,7 @@ public static class ServiceCollectionExtensions
             client.Timeout = TimeSpan.FromSeconds(30);
             client.MaxResponseContentBufferSize = MaxCoverResponseBytes;
             client.DefaultRequestHeaders.UserAgent.ParseAdd(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AniMan/1.0");
+                $"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AniMan/{AppVersion()}");
         }).ConfigurePrimaryHttpMessageHandler(CreateCoverHandler);
 
         services.AddSingleton<CoverStore>();
@@ -94,6 +89,37 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<SnapshotBackfillService>();
 
         return services;
+    }
+
+    /// <summary>
+    /// The source clients end up inside singleton page view models (through the transient
+    /// catalog service), so one client lives as long as the app and the factory's 2-minute
+    /// handler rotation never happens (AM-113). The handler therefore renews its own
+    /// connections every few minutes, which is how a long-lived client still follows DNS
+    /// changes; the factory then never needs to replace it. Proxy settings stay the system's.
+    /// </summary>
+    private static IHttpClientBuilder UseLongLivedHandler(this IHttpClientBuilder builder) => builder
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        })
+        .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+
+    /// <summary>
+    /// The running app's version for the User-Agent (AM-107: it said 1.0 whatever the release),
+    /// from the entry assembly's informational version without the "+commit" part.
+    /// </summary>
+    private static string AppVersion()
+    {
+        var version = System.Reflection.Assembly.GetEntryAssembly()?
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
+            .FirstOrDefault()?.InformationalVersion;
+        version = version?.Split('+')[0];
+        // A product version token allows letters, digits, '.', '-' only; anything else falls back.
+        return !string.IsNullOrEmpty(version) && version.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-')
+            ? version
+            : "1.0";
     }
 
     /// <summary>

@@ -12,7 +12,7 @@ namespace AniMan.Infrastructure.Services;
 public sealed class TrackingService(
     IDbContextFactory<LibraryDbContext> libraryFactory,
     ILogger<TrackingService> logger,
-    CoverStore? coverStore = null) : ITrackingService
+    CoverStore coverStore) : ITrackingService
 {
     private const string LoadError = "Failed to load your library.";
     private const string ProgressError = "Failed to update your progress.";
@@ -534,7 +534,7 @@ public sealed class TrackingService(
         IReadOnlyList<(int MalId, MediaType MediaType)> purgedKeys,
         CancellationToken ct)
     {
-        if (coverStore is null || purgedKeys.Count == 0)
+        if (purgedKeys.Count == 0)
             return;
 
         var malIds = purgedKeys.Select(k => k.MalId).Distinct().ToList();

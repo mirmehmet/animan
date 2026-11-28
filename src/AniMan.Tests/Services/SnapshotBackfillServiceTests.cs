@@ -16,10 +16,11 @@ namespace AniMan.Tests.Services;
 public class SnapshotBackfillServiceTests : IDisposable
 {
     private readonly SqliteContextFactory<LibraryDbContext> _factory = new(opts => new LibraryDbContext(opts));
+    private readonly SqliteContextFactory<CatalogDbContext> _catalog = new(opts => new CatalogDbContext(opts));
     private readonly Mock<ISnapshotService> _snapshots = new();
     private readonly List<int> _calls = [];
 
-    private SnapshotBackfillService Create() => new(_factory, _snapshots.Object,
+    private SnapshotBackfillService Create() => new(_factory, _snapshots.Object, _catalog,
         NullLogger<SnapshotBackfillService>.Instance)
     {
         StartupDelay = TimeSpan.Zero,
@@ -158,9 +159,22 @@ public class SnapshotBackfillServiceTests : IDisposable
     public async Task Repair_ChangesOnlyTheVersionMarker_AndRunsOnce()
     {
         var id = Seed(1, MediaDataVersion.Current, DateTime.UtcNow, fallbackFilled: true);
+        await using (var cat = await _catalog.CreateDbContextAsync())
+        {
+            cat.Anime.Add(new CachedAnime { Id = 1, Title = "fallback", FetchedAt = DateTime.UtcNow, DataVersion = MediaDataVersion.Current });
+            cat.Anime.Add(new CachedAnime { Id = 2, Title = "primary", FetchedAt = DateTime.UtcNow, DataVersion = MediaDataVersion.Current, Themes = "[]" });
+            await cat.SaveChangesAsync();
+        }
         var service = Create();
 
         await service.RepairMisstampedFallbackDataAsync(CancellationToken.None);
+
+        await using (var cat = await _catalog.CreateDbContextAsync())
+        {
+            (await cat.Anime.SingleAsync(a => a.Id == 1)).DataVersion.Should().Be(MediaDataVersion.Partial);
+            (await cat.Anime.SingleAsync(a => a.Id == 2)).DataVersion.Should().Be(MediaDataVersion.Current,
+                "primary-source rows carry a (possibly empty) theme list");
+        }
 
         await using (var db = await _factory.CreateDbContextAsync())
         {
@@ -180,5 +194,9 @@ public class SnapshotBackfillServiceTests : IDisposable
             .Should().Be(MediaDataVersion.Current, "the repair is one-time");
     }
 
-    public void Dispose() => _factory.Dispose();
+    public void Dispose()
+    {
+        _factory.Dispose();
+        _catalog.Dispose();
+    }
 }

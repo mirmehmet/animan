@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:theming="clr-namespace:AniMan.Theming"
                     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                     xmlns:conv="clr-namespace:AniMan.Converters"
                     xmlns:ctrl="clr-namespace:AniMan.Controls"
@@ -75,7 +76,7 @@
             <Trigger Property="IsMouseOver" Value="True">
                 <Setter Property="Effect">
                     <Setter.Value>
-                        <DropShadowEffect Color="#8B5CF6" Opacity="0.20"
+                        <DropShadowEffect Color="{x:Static theming:BrandColors.Accent}" Opacity="0.20"
                                           ShadowDepth="0" BlurRadius="18"/>
                     </Setter.Value>
                 </Setter>
@@ -490,7 +491,7 @@
                 <Setter Property="BorderBrush" Value="{StaticResource BrandAccentBrush}"/>
                 <Setter Property="Effect">
                     <Setter.Value>
-                        <DropShadowEffect Color="#8B5CF6" Opacity="0.20"
+                        <DropShadowEffect Color="{x:Static theming:BrandColors.Accent}" Opacity="0.20"
                                           ShadowDepth="0" BlurRadius="18"/>
                     </Setter.Value>
                 </Setter>

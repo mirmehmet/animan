@@ -87,7 +87,7 @@ public sealed class ExportService(
 
             File.Move(tmpPath, filePath, overwrite: true);
 
-            await UpsertSettingAsync(db, "LastBackupAt", backup.ExportedAt.ToString("O"), ct).ConfigureAwait(false);
+            await UpsertSettingAsync(db, SettingKeys.LastBackupAt, backup.ExportedAt.ToString("O"), ct).ConfigureAwait(false);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
             logger.LogInformation("Exported {Count} library items to {Path}", backup.Items.Count, filePath);

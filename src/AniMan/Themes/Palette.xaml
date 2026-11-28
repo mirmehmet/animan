@@ -1,14 +1,15 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:theming="clr-namespace:AniMan.Theming">
 
-    <!-- Brand Violet -->
-    <SolidColorBrush x:Key="BrandAccentBrush"     Color="#8B5CF6"/>
-    <SolidColorBrush x:Key="BrandAccentLightBrush" Color="#A78BFA"/>
+    <!-- Brand Violet (values in Theming/BrandColors.cs) -->
+    <SolidColorBrush x:Key="BrandAccentBrush"      Color="{x:Static theming:BrandColors.Accent}"/>
+    <SolidColorBrush x:Key="BrandAccentLightBrush" Color="{x:Static theming:BrandColors.AccentLight}"/>
 
     <!-- Violet → Pink gradient for hero / featured accents -->
     <LinearGradientBrush x:Key="BrandGradientBrush" StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="#8B5CF6" Offset="0"/>
-        <GradientStop Color="#EC4899" Offset="1"/>
+        <GradientStop Color="{x:Static theming:BrandColors.Accent}" Offset="0"/>
+        <GradientStop Color="{x:Static theming:BrandColors.GradientEnd}" Offset="1"/>
     </LinearGradientBrush>
 
     <!-- Genre / status tags — translucent violet tints, legible on both themes -->

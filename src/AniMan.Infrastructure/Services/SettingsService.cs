@@ -3,6 +3,7 @@ using AniMan.Core.Interfaces;
 using AniMan.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using AniMan.Core.Common;
 
 namespace AniMan.Infrastructure.Services;
 
@@ -45,7 +46,7 @@ public sealed class SettingsService(
                 existing.Value = value;
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
-            if (string.Equals(key, "CacheRefreshDays", StringComparison.Ordinal))
+            if (string.Equals(key, SettingKeys.CacheRefreshDays, StringComparison.Ordinal))
                 _cachedRefreshDays = ParseAndClampRefreshDays(value);
         }
         finally
@@ -56,26 +57,26 @@ public sealed class SettingsService(
 
     public void InvalidateCache() => _cachedRefreshDays = null;
 
-    public Task<string> GetThemeAsync(CancellationToken ct = default) => GetAsync("Theme", "system", ct);
-    public Task SetThemeAsync(string theme, CancellationToken ct = default) => SetAsync("Theme", theme, ct);
-    public Task<string> GetLanguageAsync(CancellationToken ct = default) => GetAsync("Language", "en", ct);
-    public Task SetLanguageAsync(string language, CancellationToken ct = default) => SetAsync("Language", language, ct);
+    public Task<string> GetThemeAsync(CancellationToken ct = default) => GetAsync(SettingKeys.Theme, "system", ct);
+    public Task SetThemeAsync(string theme, CancellationToken ct = default) => SetAsync(SettingKeys.Theme, theme, ct);
+    public Task<string> GetLanguageAsync(CancellationToken ct = default) => GetAsync(SettingKeys.Language, "en", ct);
+    public Task SetLanguageAsync(string language, CancellationToken ct = default) => SetAsync(SettingKeys.Language, language, ct);
 
     public async Task<int> GetCacheRefreshDaysAsync(CancellationToken ct = default)
     {
         if (_cachedRefreshDays is { } cached)
             return cached;
 
-        var val = await GetAsync("CacheRefreshDays", DefaultCacheRefreshDays.ToString(), ct).ConfigureAwait(false);
+        var val = await GetAsync(SettingKeys.CacheRefreshDays, DefaultCacheRefreshDays.ToString(), ct).ConfigureAwait(false);
         var days = ParseAndClampRefreshDays(val);
         _cachedRefreshDays = days;
         return days;
     }
 
-    public Task<string> GetStartupPageAsync(CancellationToken ct = default) => GetAsync("StartupPage", "Dashboard", ct);
-    public Task SetStartupPageAsync(string page, CancellationToken ct = default) => SetAsync("StartupPage", page, ct);
-    public Task<string> GetFontAsync(CancellationToken ct = default) => GetAsync("FontFamily", "Segoe UI", ct);
-    public Task SetFontAsync(string fontFamily, CancellationToken ct = default) => SetAsync("FontFamily", fontFamily, ct);
+    public Task<string> GetStartupPageAsync(CancellationToken ct = default) => GetAsync(SettingKeys.StartupPage, "Dashboard", ct);
+    public Task SetStartupPageAsync(string page, CancellationToken ct = default) => SetAsync(SettingKeys.StartupPage, page, ct);
+    public Task<string> GetFontAsync(CancellationToken ct = default) => GetAsync(SettingKeys.FontFamily, "Segoe UI", ct);
+    public Task SetFontAsync(string fontFamily, CancellationToken ct = default) => SetAsync(SettingKeys.FontFamily, fontFamily, ct);
 
     public void Dispose() => _writeLock.Dispose();
 

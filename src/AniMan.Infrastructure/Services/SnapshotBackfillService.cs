@@ -16,11 +16,11 @@ namespace AniMan.Infrastructure.Services;
 public sealed class SnapshotBackfillService(
     IDbContextFactory<LibraryDbContext> libraryFactory,
     ISnapshotService snapshotService,
-    ILogger<SnapshotBackfillService> logger,
-    IDbContextFactory<CatalogDbContext>? catalogFactory = null)
+    IDbContextFactory<CatalogDbContext> catalogFactory,
+    ILogger<SnapshotBackfillService> logger)
 {
     /// <summary>Set once <see cref="RepairMisstampedFallbackDataAsync"/> has run (a full reset clears it; it then runs on an empty library).</summary>
-    internal const string RepairDoneKey = "Repair.FallbackStampedCurrent.v1";
+    internal const string RepairDoneKey = Core.Common.SettingKeys.RepairFallbackStampedCurrent;
     /// <summary>After this many failures in a row the source is likely down or the
     /// machine offline; stop instead of burning through the whole list.</summary>
     private const int MaxConsecutiveFailures = 5;
@@ -114,19 +114,15 @@ public sealed class SnapshotBackfillService(
                 .ExecuteUpdateAsync(set => set.SetProperty(s => s.DataVersion, MediaDataVersion.Partial), ct)
                 .ConfigureAwait(false);
 
-            int anime = 0, manga = 0;
-            if (catalogFactory is not null)
-            {
-                await using var catalog = await catalogFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-                anime = await catalog.Anime
-                    .Where(a => a.DataVersion == MediaDataVersion.Current && a.Themes == null && a.Demographics == null)
-                    .ExecuteUpdateAsync(set => set.SetProperty(a => a.DataVersion, MediaDataVersion.Partial), ct)
-                    .ConfigureAwait(false);
-                manga = await catalog.Manga
-                    .Where(m => m.DataVersion == MediaDataVersion.Current && m.Themes == null && m.Demographics == null)
-                    .ExecuteUpdateAsync(set => set.SetProperty(m => m.DataVersion, MediaDataVersion.Partial), ct)
-                    .ConfigureAwait(false);
-            }
+            await using var catalog = await catalogFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var anime = await catalog.Anime
+                .Where(a => a.DataVersion == MediaDataVersion.Current && a.Themes == null && a.Demographics == null)
+                .ExecuteUpdateAsync(set => set.SetProperty(a => a.DataVersion, MediaDataVersion.Partial), ct)
+                .ConfigureAwait(false);
+            var manga = await catalog.Manga
+                .Where(m => m.DataVersion == MediaDataVersion.Current && m.Themes == null && m.Demographics == null)
+                .ExecuteUpdateAsync(set => set.SetProperty(m => m.DataVersion, MediaDataVersion.Partial), ct)
+                .ConfigureAwait(false);
 
             library.Settings.Add(new Core.Domain.Models.AppSetting
             {

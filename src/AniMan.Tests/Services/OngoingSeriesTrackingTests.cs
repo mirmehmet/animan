@@ -37,7 +37,7 @@ public class OngoingSeriesTrackingTests : IDisposable
         db.SaveChanges();
     }
 
-    private TrackingService Tracking() => new(_factory, NullLogger<TrackingService>.Instance);
+    private TrackingService Tracking() => new(_factory, NullLogger<TrackingService>.Instance, TestDoubles.UnusedCoverStore.Create());
 
     [Fact]
     public async Task JumpingToAChapter_MarksEveryChapterUpToIt_WithoutATotal()

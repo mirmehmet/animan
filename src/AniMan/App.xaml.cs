@@ -31,8 +31,9 @@ public partial class App : Application
 
     private static Serilog.ILogger AppLogger => Log.ForContext<App>();
 
-    private static string AppDataPath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AniMan");
+    /// <summary>%APPDATA%\AniMan and the files under it (databases, covers, logs, backups).</summary>
+    private static readonly StoragePaths Paths = StoragePaths.ForRoot(
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AniMan"));
 
     public static void RequestRestart()
     {
@@ -44,9 +45,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        Directory.CreateDirectory(AppDataPath);
-        Directory.CreateDirectory(Path.Combine(AppDataPath, "covers"));
-        Directory.CreateDirectory(Path.Combine(AppDataPath, "logs"));
+        Paths.CreateFolders();
 
         ConfigureSerilog();
 
@@ -181,7 +180,7 @@ public partial class App : Application
             logging.AddSerilog(dispose: true);
         });
 
-        services.AddInfrastructure(AppDataPath);
+        services.AddInfrastructure(Paths);
 
         services.AddSingleton<MainWindow>();
         services.AddSingleton<Wpf.Ui.Abstractions.INavigationViewPageProvider>(
@@ -227,7 +226,7 @@ public partial class App : Application
         try
         {
             var backup = await LibraryMigrationBackup.BackupIfMigrationsPendingAsync(
-                library, Path.Combine(AppDataPath, "backups"));
+                library, Paths.BackupsPath);
             if (backup is not null)
                 AppLogger.Information("Library backed up before update: {Path}", backup);
         }
@@ -255,7 +254,7 @@ public partial class App : Application
             .MinimumLevel.Override("System", Serilog.Events.LogEventLevel.Warning)
             .Enrich.FromLogContext()
             .WriteTo.File(
-                Path.Combine(AppDataPath, "logs", "AniMan_.log"),
+                Path.Combine(Paths.LogsPath, "AniMan_.log"),
                 rollingInterval: RollingInterval.Day,
                 retainedFileCountLimit: 7,
                 fileSizeLimitBytes: maxFileSizeBytes,

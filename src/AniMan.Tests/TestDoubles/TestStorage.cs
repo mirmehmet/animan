@@ -12,7 +12,7 @@ internal sealed class TestStorage : IDisposable
     public TestStorage()
     {
         Root = Path.Combine(Path.GetTempPath(), "AniMan.Tests", Guid.NewGuid().ToString("N"));
-        Paths = new StoragePaths(Root, Path.Combine(Root, "covers"));
+        Paths = StoragePaths.ForRoot(Root);
         Directory.CreateDirectory(Paths.CoversPath);
     }
 
@@ -28,4 +28,16 @@ internal sealed class TestStorage : IDisposable
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }
+}
+
+/// <summary>
+/// A cover store for services that need one but whose tests never download covers: offline
+/// HTTP and a covers folder that is never created, so a stray write would fail loudly.
+/// </summary>
+internal static class UnusedCoverStore
+{
+    public static Infrastructure.Services.CoverStore Create() => new(
+        new StubHttpHandler().Factory(),
+        StoragePaths.ForRoot(Path.Combine(Path.GetTempPath(), "AniMan.Tests", "no-covers-" + Guid.NewGuid().ToString("N"))),
+        Microsoft.Extensions.Logging.Abstractions.NullLogger<Infrastructure.Services.CoverStore>.Instance);
 }

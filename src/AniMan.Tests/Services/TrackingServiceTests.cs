@@ -53,7 +53,7 @@ public class TrackingServiceTests : IDisposable
         _db.SaveChanges();
     }
 
-    private TrackingService Create() => new(_factory, NullLogger<TrackingService>.Instance);
+    private TrackingService Create() => new(_factory, NullLogger<TrackingService>.Instance, TestDoubles.UnusedCoverStore.Create());
 
     [Fact]
     public async Task SetEpisodeWatched_Unwatched_CreatesWatchedRow()

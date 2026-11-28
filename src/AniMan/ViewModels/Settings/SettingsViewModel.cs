@@ -128,7 +128,7 @@ public partial class SettingsViewModel(
     /// <summary>Re-reads the time of the last export (written by the export service on success).</summary>
     public async Task RefreshLastBackupAsync()
     {
-        var stored = await settingsService.GetAsync("LastBackupAt");
+        var stored = await settingsService.GetAsync(SettingKeys.LastBackupAt);
         LastBackupText = DateTime.TryParse(stored, CultureInfo.InvariantCulture,
                 DateTimeStyles.RoundtripKind, out var at)
             ? string.Format(LocalizationManager.Culture, LocalizationManager.Get("Settings_LastBackup"),

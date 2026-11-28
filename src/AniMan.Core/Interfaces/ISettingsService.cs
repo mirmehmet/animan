@@ -13,4 +13,7 @@ public interface ISettingsService
     Task SetStartupPageAsync(string page, CancellationToken ct = default);
     Task<string> GetFontAsync(CancellationToken ct = default);
     Task SetFontAsync(string fontFamily, CancellationToken ct = default);
+
+    /// <summary>Drops cached values so the next read comes from the database (after a reset).</summary>
+    void InvalidateCache();
 }
