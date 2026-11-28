@@ -35,32 +35,14 @@ public sealed class SnapshotService(
                 return Result<LibraryItem>.Failure($"{mediaType} {malId} is already in your library");
 
             // Fetch metadata BEFORE touching library.db so a network failure never destroys a trashed item.
-            MediaSnapshot snapshot;
-            string? coverUrl;
-
-            if (mediaType == MediaType.Anime)
-            {
-                var result = await catalogService.GetAnimeAsync(malId, force: false, ct).ConfigureAwait(false);
-                if (!result.IsSuccess)
-                    return Result<LibraryItem>.Failure(result.Error!, result.Kind);
-                snapshot = MapAnimeSnapshot(result.Value!);
-                coverUrl = result.Value!.CoverLargeUrl ?? result.Value.CoverMediumUrl;
-            }
-            else
-            {
-                var result = await catalogService.GetMangaAsync(malId, force: false, ct).ConfigureAwait(false);
-                if (!result.IsSuccess)
-                    return Result<LibraryItem>.Failure(result.Error!, result.Kind);
-                snapshot = MapMangaSnapshot(result.Value!);
-                coverUrl = result.Value!.CoverLargeUrl ?? result.Value.CoverMediumUrl;
-            }
-
-            // Load genres from catalog
-            snapshot.Genres = await LoadGenresJsonAsync(malId, mediaType == MediaType.Anime ? "anime" : "manga", ct).ConfigureAwait(false);
+            var fetched = await FetchSnapshotAsync(malId, mediaType, refresh: false, ct).ConfigureAwait(false);
+            if (!fetched.IsSuccess)
+                return Result<LibraryItem>.Failure(fetched.Error!, fetched.Kind);
+            var (snapshot, coverUrl) = fetched.Value;
 
             // Download cover; fall back to any existing valid on-disk cover if offline
-            var downloadedCover = await coverStore.DownloadAsync(malId, mediaType, coverUrl, ct).ConfigureAwait(false);
-            snapshot.CoverLocalPath = downloadedCover ?? ResolveExistingCoverOnDisk(existing?.Snapshot?.CoverLocalPath, malId, mediaType);
+            snapshot.CoverLocalPath = await ResolveCoverAsync(
+                malId, mediaType, coverUrl, existing?.Snapshot?.CoverLocalPath, ct).ConfigureAwait(false);
             snapshot.CoverOriginalUrl = coverUrl;
             snapshot.SnapshotAt = DateTime.UtcNow;
 
@@ -68,27 +50,9 @@ public sealed class SnapshotService(
             var isStartedStatus = statusId is TrackingStatusIds.Watching or TrackingStatusIds.Reading;
             var isCompletedStatus = statusId == TrackingStatusIds.Completed;
 
-            // If the item was in Trash, restore it with refreshed metadata while preserving
-            // all watched episodes, read chapters, ratings, and notes.
             if (existing is not null)
             {
-                existing.DeletedAt = null;
-                existing.StatusId = statusId;
-                existing.UpdatedAt = DateTime.UtcNow;
-                if (isStartedStatus) existing.StartedAt ??= today;
-                if (isCompletedStatus) existing.CompletedAt ??= today;
-
-                snapshot.LibraryItemId = existing.Id;
-                if (existing.Snapshot is null)
-                {
-                    existing.Snapshot = snapshot;
-                    db.Snapshots.Add(snapshot);
-                }
-                else
-                {
-                    MergeIntoSnapshot(db.Entry(existing.Snapshot), snapshot);
-                }
-
+                RestoreFromTrash(db, existing, snapshot, statusId, isStartedStatus ? today : null, isCompletedStatus ? today : null);
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 logger.LogInformation("Restored trashed {Type} {MalId} → LibraryItem {Id}", mediaType, malId, existing.Id);
                 return Result<LibraryItem>.Success(existing);
@@ -121,6 +85,32 @@ public sealed class SnapshotService(
         }
     }
 
+    /// <summary>
+    /// Brings a trashed item back with refreshed metadata, keeping all watched episodes, read
+    /// chapters, ratings and notes. Start/completion dates are only filled when still empty.
+    /// </summary>
+    private static void RestoreFromTrash(
+        LibraryDbContext db, LibraryItem existing, MediaSnapshot snapshot, int statusId,
+        DateOnly? startedAt, DateOnly? completedAt)
+    {
+        existing.DeletedAt = null;
+        existing.StatusId = statusId;
+        existing.UpdatedAt = DateTime.UtcNow;
+        existing.StartedAt ??= startedAt;
+        existing.CompletedAt ??= completedAt;
+
+        snapshot.LibraryItemId = existing.Id;
+        if (existing.Snapshot is null)
+        {
+            existing.Snapshot = snapshot;
+            db.Snapshots.Add(snapshot);
+        }
+        else
+        {
+            MergeIntoSnapshot(db.Entry(existing.Snapshot), snapshot);
+        }
+    }
+
     public async Task<Result<MediaSnapshot>> ReSnapshotAsync(
         int libraryItemId, CancellationToken ct = default)
     {
@@ -134,27 +124,13 @@ public sealed class SnapshotService(
             if (item is null)
                 return Result<MediaSnapshot>.Failure($"LibraryItem {libraryItemId} not found");
 
-            MediaSnapshot fresh;
-            string? coverUrl;
+            var fetched = await FetchSnapshotAsync(item.MalId, item.MediaType, refresh: true, ct).ConfigureAwait(false);
+            if (!fetched.IsSuccess)
+                return Result<MediaSnapshot>.Failure(fetched.Error!, fetched.Kind);
+            var (fresh, coverUrl) = fetched.Value;
 
-            if (item.MediaType == MediaType.Anime)
-            {
-                var result = await catalogService.RefreshAnimeDetailsAsync(item.MalId, ct).ConfigureAwait(false);
-                if (!result.IsSuccess) return Result<MediaSnapshot>.Failure(result.Error!, result.Kind);
-                fresh = MapAnimeSnapshot(result.Value!);
-                coverUrl = result.Value!.CoverLargeUrl ?? result.Value.CoverMediumUrl;
-            }
-            else
-            {
-                var result = await catalogService.GetMangaAsync(item.MalId, force: true, ct).ConfigureAwait(false);
-                if (!result.IsSuccess) return Result<MediaSnapshot>.Failure(result.Error!, result.Kind);
-                fresh = MapMangaSnapshot(result.Value!);
-                coverUrl = result.Value!.CoverLargeUrl ?? result.Value.CoverMediumUrl;
-            }
-
-            fresh.Genres = await LoadGenresJsonAsync(item.MalId, item.MediaType == MediaType.Anime ? "anime" : "manga", ct).ConfigureAwait(false);
-            var downloadedCover = await coverStore.DownloadAsync(item.MalId, item.MediaType, coverUrl, ct).ConfigureAwait(false);
-            fresh.CoverLocalPath = downloadedCover ?? ResolveExistingCoverOnDisk(item.Snapshot?.CoverLocalPath, item.MalId, item.MediaType);
+            fresh.CoverLocalPath = await ResolveCoverAsync(
+                item.MalId, item.MediaType, coverUrl, item.Snapshot?.CoverLocalPath, ct).ConfigureAwait(false);
             fresh.CoverOriginalUrl = coverUrl ?? item.Snapshot?.CoverOriginalUrl;
             fresh.StreamingPlatforms = item.Snapshot?.StreamingPlatforms;
             fresh.LibraryItemId = libraryItemId;
@@ -188,62 +164,18 @@ public sealed class SnapshotService(
         try
         {
             // Read what to fetch, then release the context before going to the network.
-            int malId;
-            MediaType mediaType;
-            await using (var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
-            {
-                var target = await db.Snapshots.AsNoTracking()
-                    .Where(s => s.LibraryItemId == libraryItemId && s.LibraryItem != null)
-                    .Select(s => new { s.DataVersion, s.LibraryItem!.MalId, s.LibraryItem.MediaType })
-                    .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            var target = await LoadBackfillTargetAsync(libraryItemId, ct).ConfigureAwait(false);
+            if (target is null)
+                return Result.Failure($"Snapshot for LibraryItem {libraryItemId} not found");
+            if (target.DataVersion >= MediaDataVersion.Current)
+                return Result.Success();
 
-                if (target is null)
-                    return Result.Failure($"Snapshot for LibraryItem {libraryItemId} not found");
-                if (target.DataVersion >= MediaDataVersion.Current)
-                    return Result.Success();
+            var fetched = await FetchExtendedFieldsAsync(target.MalId, target.MediaType, ct).ConfigureAwait(false);
+            if (!fetched.IsSuccess)
+                return Result.Failure(fetched.Error!, fetched.Kind);
+            var (apply, dataVersion) = fetched.Value;
 
-                malId = target.MalId;
-                mediaType = target.MediaType;
-            }
-
-            // Fetched fresh: the catalog row for this title may itself predate the extended fields.
-            Action<MediaSnapshot> apply;
-            int dataVersion;
-            if (mediaType == MediaType.Anime)
-            {
-                var result = await catalogService.RefreshAnimeDetailsAsync(malId, ct).ConfigureAwait(false);
-                if (!result.IsSuccess) return Result.Failure(result.Error!, result.Kind);
-                var a = result.Value!;
-                dataVersion = a.DataVersion;
-                // Only ever adds: a value the source did not send keeps what the snapshot has.
-                apply = s =>
-                {
-                    s.TitleEnglish = a.TitleEnglish ?? s.TitleEnglish;
-                    s.Themes = a.Themes ?? s.Themes;
-                    s.Demographics = a.Demographics ?? s.Demographics;
-                    s.DurationMinutes = a.DurationMinutes ?? s.DurationMinutes;
-                    s.AgeRating = a.AgeRating ?? s.AgeRating;
-                    s.Source = a.Source ?? s.Source;
-                    s.DataVersion = Math.Max(s.DataVersion, a.DataVersion);
-                };
-            }
-            else
-            {
-                var result = await catalogService.GetMangaAsync(malId, force: true, ct).ConfigureAwait(false);
-                if (!result.IsSuccess) return Result.Failure(result.Error!, result.Kind);
-                var m = result.Value!;
-                dataVersion = m.DataVersion;
-                apply = s =>
-                {
-                    s.TitleEnglish = m.TitleEnglish ?? s.TitleEnglish;
-                    s.Themes = m.Themes ?? s.Themes;
-                    s.Demographics = m.Demographics ?? s.Demographics;
-                    s.Authors = m.Authors ?? s.Authors;
-                    s.DataVersion = Math.Max(s.DataVersion, m.DataVersion);
-                };
-            }
-
-            var genres = await LoadGenresJsonAsync(malId, mediaType == MediaType.Anime ? "anime" : "manga", ct)
+            var genres = await LoadGenresJsonAsync(target.MalId, CatalogKind(target.MediaType), ct)
                 .ConfigureAwait(false);
 
             await using (var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
@@ -276,6 +208,98 @@ public sealed class SnapshotService(
             return Result.Failure("Failed to fill extended metadata.");
         }
     }
+
+    private sealed record BackfillTarget(int MalId, MediaType MediaType, int DataVersion);
+
+    private async Task<BackfillTarget?> LoadBackfillTargetAsync(int libraryItemId, CancellationToken ct)
+    {
+        await using var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Snapshots.AsNoTracking()
+            .Where(s => s.LibraryItemId == libraryItemId && s.LibraryItem != null)
+            .Select(s => new BackfillTarget(s.LibraryItem!.MalId, s.LibraryItem.MediaType, s.DataVersion))
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Fetches the title fresh (the catalog row may itself predate the extended fields) and returns
+    /// how to add its extended fields to a snapshot, with the data version the source delivered.
+    /// </summary>
+    private async Task<Result<(Action<MediaSnapshot> Apply, int DataVersion)>> FetchExtendedFieldsAsync(
+        int malId, MediaType mediaType, CancellationToken ct)
+    {
+        if (mediaType == MediaType.Anime)
+        {
+            var result = await catalogService.RefreshAnimeDetailsAsync(malId, ct).ConfigureAwait(false);
+            if (!result.IsSuccess)
+                return Result<(Action<MediaSnapshot>, int)>.Failure(result.Error!, result.Kind);
+            var a = result.Value!;
+            // Only ever adds: a value the source did not send keeps what the snapshot has.
+            return Result<(Action<MediaSnapshot>, int)>.Success((s =>
+            {
+                s.TitleEnglish = a.TitleEnglish ?? s.TitleEnglish;
+                s.Themes = a.Themes ?? s.Themes;
+                s.Demographics = a.Demographics ?? s.Demographics;
+                s.DurationMinutes = a.DurationMinutes ?? s.DurationMinutes;
+                s.AgeRating = a.AgeRating ?? s.AgeRating;
+                s.Source = a.Source ?? s.Source;
+                s.DataVersion = Math.Max(s.DataVersion, a.DataVersion);
+            }, a.DataVersion));
+        }
+
+        var mangaResult = await catalogService.GetMangaAsync(malId, force: true, ct).ConfigureAwait(false);
+        if (!mangaResult.IsSuccess)
+            return Result<(Action<MediaSnapshot>, int)>.Failure(mangaResult.Error!, mangaResult.Kind);
+        var m = mangaResult.Value!;
+        return Result<(Action<MediaSnapshot>, int)>.Success((s =>
+        {
+            s.TitleEnglish = m.TitleEnglish ?? s.TitleEnglish;
+            s.Themes = m.Themes ?? s.Themes;
+            s.Demographics = m.Demographics ?? s.Demographics;
+            s.Authors = m.Authors ?? s.Authors;
+            s.DataVersion = Math.Max(s.DataVersion, m.DataVersion);
+        }, m.DataVersion));
+    }
+
+    /// <summary>
+    /// The title's data as a new snapshot (with genres) plus its cover URL. <paramref name="refresh"/>
+    /// fetches from the source instead of the catalog cache, without queuing a streaming refresh.
+    /// </summary>
+    private async Task<Result<(MediaSnapshot Snapshot, string? CoverUrl)>> FetchSnapshotAsync(
+        int malId, MediaType mediaType, bool refresh, CancellationToken ct)
+    {
+        MediaSnapshot snapshot;
+        string? coverUrl;
+
+        if (mediaType == MediaType.Anime)
+        {
+            var result = refresh
+                ? await catalogService.RefreshAnimeDetailsAsync(malId, ct).ConfigureAwait(false)
+                : await catalogService.GetAnimeAsync(malId, force: false, ct).ConfigureAwait(false);
+            if (!result.IsSuccess)
+                return Result<(MediaSnapshot, string?)>.Failure(result.Error!, result.Kind);
+            snapshot = MapAnimeSnapshot(result.Value!);
+            coverUrl = result.Value!.CoverLargeUrl ?? result.Value.CoverMediumUrl;
+        }
+        else
+        {
+            var result = await catalogService.GetMangaAsync(malId, force: refresh, ct).ConfigureAwait(false);
+            if (!result.IsSuccess)
+                return Result<(MediaSnapshot, string?)>.Failure(result.Error!, result.Kind);
+            snapshot = MapMangaSnapshot(result.Value!);
+            coverUrl = result.Value!.CoverLargeUrl ?? result.Value.CoverMediumUrl;
+        }
+
+        snapshot.Genres = await LoadGenresJsonAsync(malId, CatalogKind(mediaType), ct).ConfigureAwait(false);
+        return Result<(MediaSnapshot, string?)>.Success((snapshot, coverUrl));
+    }
+
+    /// <summary>Downloads the cover; offline, falls back to a valid cover already on disk.</summary>
+    private async Task<string?> ResolveCoverAsync(
+        int malId, MediaType mediaType, string? coverUrl, string? previousPath, CancellationToken ct) =>
+        await coverStore.DownloadAsync(malId, mediaType, coverUrl, ct).ConfigureAwait(false)
+        ?? ResolveExistingCoverOnDisk(previousPath, malId, mediaType);
+
+    private static string CatalogKind(MediaType mediaType) => mediaType == MediaType.Anime ? "anime" : "manga";
 
     // ── Mapping ───────────────────────────────────────────────────────────────
 

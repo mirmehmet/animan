@@ -486,43 +486,8 @@ public sealed class CatalogService(
     private async Task<Result<IReadOnlyList<CachedEpisode>>> FetchAndCacheEpisodesAsync(
         int malId, int? totalEpisodes, IReadOnlyList<CachedEpisode> existingCached, CancellationToken ct)
     {
-        var allEpisodes = new List<CachedEpisode>();
-        var failedMidway = false;
-        string? failureError = null;
-        int page = 1;
-
-        while (page <= MaxEpisodePages)
-        {
-            var result = await sourceClient.GetAnimeEpisodesAsync(malId, page, ct).ConfigureAwait(false);
-            if (!result.IsSuccess || result.Value?.Data is null)
-            {
-                failedMidway = true;
-                failureError = result.Error;
-                break;
-            }
-
-            if (result.Value.Data.Count == 0)
-            {
-                // If an earlier page reported HasNextPage == true and we still haven't reached
-                // totalEpisodes, an empty page (e.g. AniList fallback on page > 1) means the
-                // multi-page list was truncated rather than legitimately empty.
-                if (page > 1 && (totalEpisodes is null || allEpisodes.Count < totalEpisodes.Value))
-                    failedMidway = true;
-                break;
-            }
-
-            var episodes = result.Value.Data.Select(e => MediaMapper.ToEpisode(e, malId));
-            allEpisodes.AddRange(episodes);
-
-            if (result.Value.Pagination?.HasNextPage != true) break;
-            page++;
-        }
-
-        allEpisodes = allEpisodes
-            .Where(e => e.EpisodeNumber > 0)
-            .DistinctBy(e => e.EpisodeNumber)
-            .OrderBy(e => e.EpisodeNumber)
-            .ToList();
+        var (allEpisodes, failedMidway, failureError, page) =
+            await FetchEpisodePagesAsync(malId, totalEpisodes, ct).ConfigureAwait(false);
 
         if (failedMidway)
         {
@@ -559,32 +524,81 @@ public sealed class CatalogService(
                 allEpisodes.Add(MediaMapper.ToPlaceholderEpisode(malId, i));
         }
 
-        await TryCacheAsync($"episodes for anime {malId}", async () =>
-        {
-            await WriteGate.WaitAsync(ct).ConfigureAwait(false);
-            try
-            {
-                await using var db = await catalogFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-                if (!await db.Anime.AnyAsync(a => a.Id == malId, ct).ConfigureAwait(false))
-                {
-                    logger.LogDebug("Skipping episode cache write for anime {Id}: parent anime not in catalog", malId);
-                    return;
-                }
-
-                var existing = db.Episodes.Where(e => e.AnimeId == malId);
-                db.Episodes.RemoveRange(existing);
-                db.Episodes.AddRange(allEpisodes);
-                await db.SaveChangesAsync(ct).ConfigureAwait(false);
-
-                logger.LogInformation("Cached {Count} episodes for anime {Id}", allEpisodes.Count, malId);
-            }
-            finally
-            {
-                WriteGate.Release();
-            }
-        }).ConfigureAwait(false);
+        await TryCacheAsync($"episodes for anime {malId}",
+            () => ReplaceCachedEpisodesAsync(malId, allEpisodes, ct)).ConfigureAwait(false);
 
         return Result<IReadOnlyList<CachedEpisode>>.Success(allEpisodes);
+    }
+
+    /// <summary>
+    /// The episode list page by page. <c>FailedMidway</c> means it is incomplete; <c>Page</c> is
+    /// the page it stopped at. Episodes come back numbered, de-duplicated and in order.
+    /// </summary>
+    private async Task<(List<CachedEpisode> Episodes, bool FailedMidway, string? Error, int Page)> FetchEpisodePagesAsync(
+        int malId, int? totalEpisodes, CancellationToken ct)
+    {
+        var allEpisodes = new List<CachedEpisode>();
+        var failedMidway = false;
+        string? failureError = null;
+        int page = 1;
+
+        while (page <= MaxEpisodePages)
+        {
+            var result = await sourceClient.GetAnimeEpisodesAsync(malId, page, ct).ConfigureAwait(false);
+            if (!result.IsSuccess || result.Value?.Data is null)
+            {
+                failedMidway = true;
+                failureError = result.Error;
+                break;
+            }
+
+            if (result.Value.Data.Count == 0)
+            {
+                // If an earlier page reported HasNextPage == true and we still haven't reached
+                // totalEpisodes, an empty page (e.g. AniList fallback on page > 1) means the
+                // multi-page list was truncated rather than legitimately empty.
+                if (page > 1 && (totalEpisodes is null || allEpisodes.Count < totalEpisodes.Value))
+                    failedMidway = true;
+                break;
+            }
+
+            allEpisodes.AddRange(result.Value.Data.Select(e => MediaMapper.ToEpisode(e, malId)));
+
+            if (result.Value.Pagination?.HasNextPage != true) break;
+            page++;
+        }
+
+        var cleaned = allEpisodes
+            .Where(e => e.EpisodeNumber > 0)
+            .DistinctBy(e => e.EpisodeNumber)
+            .OrderBy(e => e.EpisodeNumber)
+            .ToList();
+        return (cleaned, failedMidway, failureError, page);
+    }
+
+    private async Task ReplaceCachedEpisodesAsync(int malId, List<CachedEpisode> episodes, CancellationToken ct)
+    {
+        await WriteGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using var db = await catalogFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            if (!await db.Anime.AnyAsync(a => a.Id == malId, ct).ConfigureAwait(false))
+            {
+                logger.LogDebug("Skipping episode cache write for anime {Id}: parent anime not in catalog", malId);
+                return;
+            }
+
+            var existing = db.Episodes.Where(e => e.AnimeId == malId);
+            db.Episodes.RemoveRange(existing);
+            db.Episodes.AddRange(episodes);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+            logger.LogInformation("Cached {Count} episodes for anime {Id}", episodes.Count, malId);
+        }
+        finally
+        {
+            WriteGate.Release();
+        }
     }
 
     /// <summary>Writes <paramref name="anime"/> through <see cref="EntityMerge"/> and returns the stored row.</summary>
@@ -684,6 +698,14 @@ public sealed class CatalogService(
             .ToList();
         if (withGenres.Count == 0) return;
 
+        await AddMissingGenresAsync(db, withGenres, ct).ConfigureAwait(false);
+        await SyncGenreLinksAsync(db, withGenres, mediaType, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Stages the genres that are neither stored nor already staged in this unit of work.</summary>
+    private static async Task AddMissingGenresAsync(
+        CatalogDbContext db, List<(int MediaId, List<CachedGenre> Genres)> withGenres, CancellationToken ct)
+    {
         var genreIds = withGenres.SelectMany(i => i.Genres.Select(g => g.Id)).Distinct().ToList();
         var existingGenreIds = (await db.Genres
             .Where(g => genreIds.Contains(g.Id))
@@ -701,7 +723,12 @@ public sealed class CatalogService(
         foreach (var genre in withGenres.SelectMany(i => i.Genres))
             if (existingGenreIds.Add(genre.Id))
                 db.Genres.Add(genre);
+    }
 
+    /// <summary>Makes each item's genre links exactly its genre list: stale links go, missing ones are staged.</summary>
+    private static async Task SyncGenreLinksAsync(
+        CatalogDbContext db, List<(int MediaId, List<CachedGenre> Genres)> withGenres, string mediaType, CancellationToken ct)
+    {
         var mediaIds = withGenres.Select(i => i.MediaId).ToList();
         var existingLinks = await db.MediaGenres
             .Where(mg => mediaIds.Contains(mg.MediaId) && mg.MediaType == mediaType)

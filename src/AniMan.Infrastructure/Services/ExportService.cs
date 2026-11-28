@@ -111,254 +111,58 @@ public sealed class ExportService(
     private const double ReadEndsAt = 0.05;
     private const double SaveEndsAt = 0.25;
 
+    /// <summary>What the saving phase did, and the covers left for after the commit.</summary>
+    private sealed class ImportBatch
+    {
+        public HashSet<string> ReferencedCovers { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public List<PendingCover> PendingCovers { get; } = [];
+        public int UntrustedCovers { get; set; }
+        public int Imported { get; set; }
+        public int Skipped { get; set; }
+    }
+
+    private readonly record struct PendingCover(LibraryItem Entity, int MalId, MediaType MediaType, string Url);
+
+    private static void Report(
+        IProgress<ImportProgress>? progress, ImportStage stage, double fraction, int done = 0, int total = 0) =>
+        progress?.Report(new ImportProgress(stage, Math.Clamp(fraction, 0, 1), done, total));
+
     public async Task<Result<ImportSummary>> ImportAsync(
         string filePath, ImportMode mode,
         IProgress<ImportProgress>? progress = null,
         CancellationToken ct = default)
     {
-        void Report(ImportStage stage, double fraction, int done = 0, int total = 0) =>
-            progress?.Report(new ImportProgress(stage, Math.Clamp(fraction, 0, 1), done, total));
-
         try
         {
-            Report(ImportStage.Reading, 0);
+            Report(progress, ImportStage.Reading, 0);
 
-            var fileInfo = new FileInfo(filePath);
-            if (!fileInfo.Exists)
-                return Result<ImportSummary>.Failure($"Backup file not found: {filePath}", ErrorKind.BackupInvalid);
-
-            if (fileInfo.Length > MaxBackupSizeBytes)
-                return Result<ImportSummary>.Failure("Backup file is too large (maximum 50 MB).", ErrorKind.BackupTooLarge);
-
-            LibraryBackup? backup;
-            await using (var stream = File.OpenRead(filePath))
-                backup = await JsonSerializer.DeserializeAsync<LibraryBackup>(stream, JsonOptions, ct).ConfigureAwait(false);
-
-            if (backup is null || backup.SchemaVersion < 1 || backup.ExportedAt == default)
-                return Result<ImportSummary>.Failure("Backup file is empty or invalid.", ErrorKind.BackupInvalid);
-            if (backup.SchemaVersion > CurrentSchemaVersion)
-                return Result<ImportSummary>.Failure(
-                    $"Backup schema version {backup.SchemaVersion} is newer than supported ({CurrentSchemaVersion}).",
-                    ErrorKind.BackupTooNew);
+            var read = await ReadBackupAsync(filePath, ct).ConfigureAwait(false);
+            if (!read.IsSuccess)
+                return Result<ImportSummary>.Failure(read.Error!, read.Kind);
+            var backup = read.Value!;
 
             var backupItems = backup.Items ?? [];
-            Report(ImportStage.Saving, ReadEndsAt, 0, backupItems.Count);
+            Report(progress, ImportStage.Saving, ReadEndsAt, 0, backupItems.Count);
 
-            var referencedCovers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var pendingCoverDownloads = new List<(LibraryItem Entity, int MalId, MediaType MediaType, string Url)>();
-            var untrustedCovers = 0;
-            var imported = 0;
-            var skipped = 0;
-
-            await using (var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
-            {
-                if (mode == ImportMode.Overwrite && backupItems.Count == 0 &&
-                    await db.LibraryItems.AnyAsync(ct).ConfigureAwait(false))
-                {
-                    return Result<ImportSummary>.Failure("Backup contains no items; refusing to overwrite a non-empty library.", ErrorKind.BackupEmptyOverwrite);
-                }
-
-                // Overwrite deletes everything before inserting; a single fast DB-only transaction
-                // keeps the user's library intact if the insert phase fails, without holding
-                // SQLite write locks during network cover downloads.
-                await using var transaction = db.Database.IsRelational()
-                    ? await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false)
-                    : null;
-
-                if (mode == ImportMode.Overwrite)
-                {
-                    // Cascade delete removes snapshots/progress/notes/overrides with their item.
-                    db.LibraryItems.RemoveRange(await db.LibraryItems.ToListAsync(ct).ConfigureAwait(false));
-                    var customStatuses = await db.TrackingStatuses
-                        .Where(s => !s.IsDefault)
-                        .ToListAsync(ct).ConfigureAwait(false);
-                    if (customStatuses.Count > 0)
-                        db.TrackingStatuses.RemoveRange(customStatuses);
-                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
-                }
-
-                var statusMap = await EnsureStatusesAsync(db, backup.Statuses ?? [], ct).ConfigureAwait(false);
-
-                var existingActiveKeys = new HashSet<(int MalId, MediaType MediaType)>();
-                var existingTrashedByKey = new Dictionary<(int MalId, MediaType MediaType), LibraryItem>();
-
-                if (mode == ImportMode.Merge)
-                {
-                    var localItems = await db.LibraryItems.ToListAsync(ct).ConfigureAwait(false);
-                    foreach (var local in localItems)
-                    {
-                        if (local.DeletedAt is null)
-                            existingActiveKeys.Add((local.MalId, local.MediaType));
-                        else
-                            existingTrashedByKey[(local.MalId, local.MediaType)] = local;
-                    }
-                }
-
-                var seenKeys = new HashSet<(int MalId, MediaType MediaType)>(existingActiveKeys);
-
-                // About 50 updates over the loop is smooth without flooding the UI thread.
-                var processed = 0;
-                var reportEvery = Math.Max(1, backupItems.Count / 50);
-
-                foreach (var dto in backupItems)
-                {
-                    if (++processed % reportEvery == 0 || processed == backupItems.Count)
-                    {
-                        Report(ImportStage.Saving,
-                            ReadEndsAt + (SaveEndsAt - ReadEndsAt) * processed / backupItems.Count,
-                            processed, backupItems.Count);
-                    }
-
-                    if (dto.MalId <= 0)
-                    {
-                        skipped++;
-                        logger.LogWarning("Skipping backup item with invalid MalId {MalId}", dto.MalId);
-                        continue;
-                    }
-
-                    if (!TryParseMediaType(dto.MediaType, out var mediaType))
-                    {
-                        skipped++;
-                        logger.LogWarning(
-                            "Skipping backup item {MalId}: unknown media type '{MediaType}'",
-                            dto.MalId, dto.MediaType);
-                        continue;
-                    }
-
-                    var key = (dto.MalId, mediaType);
-
-                    // Both modes: the first entry for a title wins and later repeats are skipped.
-                    // In Overwrite a repeat used to hit the unique index and fail the whole import.
-                    if (!seenKeys.Add(key))
-                    {
-                        skipped++;
-                        continue;
-                    }
-
-                    if (mode == ImportMode.Merge)
-                    {
-                        if (existingTrashedByKey.TryGetValue(key, out var trashedLocal))
-                        {
-                            if (dto.DeletedAt is not null)
-                            {
-                                skipped++; // already in the local Trash; nothing to restore
-                                continue;
-                            }
-
-                            db.LibraryItems.Remove(trashedLocal);
-                            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-                            existingTrashedByKey.Remove(key);
-                        }
-                    }
-
-                    var entity = BuildEntity(dto, mediaType, statusMap);
-
-                    // Never trust a CoverLocalPath from the backup file. Point directly to
-                    // this machine's canonical cover file if already on disk; otherwise queue
-                    // the remote download to run AFTER the SQLite transaction commits.
-                    if (entity.Snapshot is { } snap)
-                    {
-                        var existingLocal = coverStore.GetExistingLocalPath(dto.MalId, mediaType);
-                        if (existingLocal is not null)
-                        {
-                            snap.CoverLocalPath = existingLocal;
-                            referencedCovers.Add(Path.GetFullPath(existingLocal));
-                        }
-                        else if (HttpUrlGuard.IsTrustedCoverUrl(snap.CoverOriginalUrl))
-                        {
-                            pendingCoverDownloads.Add((entity, dto.MalId, mediaType, snap.CoverOriginalUrl!));
-                        }
-                        else if (!string.IsNullOrWhiteSpace(snap.CoverOriginalUrl))
-                        {
-                            // Not a MyAnimeList/AniList CDN: the URL is kept with the item, but
-                            // nothing is fetched from it. A later refresh brings the real cover.
-                            untrustedCovers++;
-                        }
-                    }
-
-                    db.LibraryItems.Add(entity);
-                    imported++;
-                }
-
-                await db.SaveChangesAsync(ct).ConfigureAwait(false);
-
-                if (transaction is not null)
-                    await transaction.CommitAsync(ct).ConfigureAwait(false);
-            }
+            var saved = await SaveItemsAsync(backup, mode, progress, ct).ConfigureAwait(false);
+            if (!saved.IsSuccess)
+                return Result<ImportSummary>.Failure(saved.Error!, saved.Kind);
+            var batch = saved.Value!;
 
             // The library is committed from here on. A failure below (downloading covers, saving
             // their paths, sweeping old files) must not report the import as an invalid backup
             // (AM-044): the items are in; only their covers are missing, and the summary says so.
-            var coversSaved = 0;
-            try
-            {
-                if (pendingCoverDownloads.Count > 0)
-                {
-                    var downloaded = new ConcurrentBag<(int LibraryItemId, string Path)>();
-                    var coverTotal = pendingCoverDownloads.Count;
-                    var coversDone = 0;
-                    var reportLock = new object();
-                    Report(ImportStage.DownloadingCovers, SaveEndsAt, 0, coverTotal);
-
-                    await Parallel.ForEachAsync(
-                        pendingCoverDownloads,
-                        new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
-                        async (work, token) =>
-                        {
-                            var path = await coverStore.EnsureAsync(work.MalId, work.MediaType, work.Url, token)
-                                .ConfigureAwait(false);
-                            if (!string.IsNullOrWhiteSpace(path))
-                                downloaded.Add((work.Entity.Id, path));
-
-                            // Locked so reports go out in increasing order and the bar never steps back.
-                            lock (reportLock)
-                            {
-                                coversDone++;
-                                Report(ImportStage.DownloadingCovers,
-                                    SaveEndsAt + (1 - SaveEndsAt) * coversDone / coverTotal,
-                                    coversDone, coverTotal);
-                            }
-                        }).ConfigureAwait(false);
-
-                    if (!downloaded.IsEmpty)
-                    {
-                        var byItemId = downloaded.ToDictionary(d => d.LibraryItemId, d => d.Path);
-                        foreach (var path in byItemId.Values)
-                            referencedCovers.Add(Path.GetFullPath(path));
-
-                        await using var coverDb = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-                        var itemIds = byItemId.Keys.ToList();
-                        var snapshots = await coverDb.Snapshots
-                            .Where(s => itemIds.Contains(s.LibraryItemId))
-                            .ToListAsync(ct).ConfigureAwait(false);
-                        foreach (var snap in snapshots)
-                        {
-                            if (byItemId.TryGetValue(snap.LibraryItemId, out var resolvedPath))
-                                snap.CoverLocalPath = resolvedPath;
-                        }
-                        await coverDb.SaveChangesAsync(ct).ConfigureAwait(false);
-                        coversSaved = byItemId.Count;
-                    }
-                }
-
-                if (mode == ImportMode.Overwrite)
-                    coverStore.SweepUnreferenced(referencedCovers);
-            }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Import from {Path} saved the library, but finishing its covers failed", filePath);
-            }
-            var coversFailed = untrustedCovers + pendingCoverDownloads.Count - coversSaved;
+            var coversSaved = await FinishCoversAsync(batch, mode, filePath, progress, ct).ConfigureAwait(false);
+            var coversFailed = batch.UntrustedCovers + batch.PendingCovers.Count - coversSaved;
 
             // With covers, the last cover report already reached 1.0 with its counts. Without
             // any, finish the saving phase here so the bar ends full and the count reads n / n.
-            if (pendingCoverDownloads.Count == 0)
-                Report(ImportStage.Saving, 1, backupItems.Count, backupItems.Count);
+            if (batch.PendingCovers.Count == 0)
+                Report(progress, ImportStage.Saving, 1, backupItems.Count, backupItems.Count);
             logger.LogInformation(
                 "Imported {Count} items ({Mode}) from {Path}; {Skipped} skipped, {CoversFailed} covers failed",
-                imported, mode, filePath, skipped, coversFailed);
-            return Result<ImportSummary>.Success(new ImportSummary(imported, skipped, coversFailed));
+                batch.Imported, mode, filePath, batch.Skipped, coversFailed);
+            return Result<ImportSummary>.Success(new ImportSummary(batch.Imported, batch.Skipped, coversFailed));
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -366,6 +170,268 @@ public sealed class ExportService(
             logger.LogError(ex, "Import from {Path} failed", filePath);
             return Result<ImportSummary>.Failure("Import failed. The backup file may be invalid or unreadable.", ErrorKind.BackupInvalid);
         }
+    }
+
+    /// <summary>Reads the backup file and rejects missing, oversized, empty or too-new files.</summary>
+    private static async Task<Result<LibraryBackup>> ReadBackupAsync(string filePath, CancellationToken ct)
+    {
+        var fileInfo = new FileInfo(filePath);
+        if (!fileInfo.Exists)
+            return Result<LibraryBackup>.Failure($"Backup file not found: {filePath}", ErrorKind.BackupInvalid);
+
+        if (fileInfo.Length > MaxBackupSizeBytes)
+            return Result<LibraryBackup>.Failure("Backup file is too large (maximum 50 MB).", ErrorKind.BackupTooLarge);
+
+        LibraryBackup? backup;
+        await using (var stream = File.OpenRead(filePath))
+            backup = await JsonSerializer.DeserializeAsync<LibraryBackup>(stream, JsonOptions, ct).ConfigureAwait(false);
+
+        if (backup is null || backup.SchemaVersion < 1 || backup.ExportedAt == default)
+            return Result<LibraryBackup>.Failure("Backup file is empty or invalid.", ErrorKind.BackupInvalid);
+        if (backup.SchemaVersion > CurrentSchemaVersion)
+            return Result<LibraryBackup>.Failure(
+                $"Backup schema version {backup.SchemaVersion} is newer than supported ({CurrentSchemaVersion}).",
+                ErrorKind.BackupTooNew);
+
+        return Result<LibraryBackup>.Success(backup);
+    }
+
+    /// <summary>
+    /// Writes the backup's statuses and items in one transaction. Covers are not downloaded here:
+    /// they are queued on the returned batch, so no SQLite write lock is held during network calls.
+    /// </summary>
+    private async Task<Result<ImportBatch>> SaveItemsAsync(
+        LibraryBackup backup, ImportMode mode, IProgress<ImportProgress>? progress, CancellationToken ct)
+    {
+        var backupItems = backup.Items ?? [];
+        var batch = new ImportBatch();
+
+        await using var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        if (mode == ImportMode.Overwrite && backupItems.Count == 0 &&
+            await db.LibraryItems.AnyAsync(ct).ConfigureAwait(false))
+        {
+            return Result<ImportBatch>.Failure("Backup contains no items; refusing to overwrite a non-empty library.", ErrorKind.BackupEmptyOverwrite);
+        }
+
+        // Overwrite deletes everything before inserting; a single fast DB-only transaction
+        // keeps the user's library intact if the insert phase fails, without holding
+        // SQLite write locks during network cover downloads.
+        await using var transaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false)
+            : null;
+
+        if (mode == ImportMode.Overwrite)
+            await ClearLibraryAsync(db, ct).ConfigureAwait(false);
+
+        var statusMap = await EnsureStatusesAsync(db, backup.Statuses ?? [], ct).ConfigureAwait(false);
+
+        var (existingActiveKeys, existingTrashedByKey) = mode == ImportMode.Merge
+            ? await LoadLocalKeysAsync(db, ct).ConfigureAwait(false)
+            : ([], []);
+        var seenKeys = new HashSet<(int MalId, MediaType MediaType)>(existingActiveKeys);
+
+        // About 50 updates over the loop is smooth without flooding the UI thread.
+        var processed = 0;
+        var reportEvery = Math.Max(1, backupItems.Count / 50);
+
+        foreach (var dto in backupItems)
+        {
+            if (++processed % reportEvery == 0 || processed == backupItems.Count)
+            {
+                Report(progress, ImportStage.Saving,
+                    ReadEndsAt + (SaveEndsAt - ReadEndsAt) * processed / backupItems.Count,
+                    processed, backupItems.Count);
+            }
+
+            // Both modes: the first entry for a title wins and later repeats are skipped.
+            // In Overwrite a repeat used to hit the unique index and fail the whole import.
+            if (!TryReadKey(dto, out var mediaType) || !seenKeys.Add((dto.MalId, mediaType)))
+            {
+                batch.Skipped++;
+                continue;
+            }
+
+            if (existingTrashedByKey.Remove((dto.MalId, mediaType), out var trashedLocal))
+            {
+                if (dto.DeletedAt is not null)
+                {
+                    batch.Skipped++; // already in the local Trash; nothing to restore
+                    continue;
+                }
+
+                db.LibraryItems.Remove(trashedLocal);
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
+
+            var entity = BuildEntity(dto, mediaType, statusMap);
+            PlanCover(entity, mediaType, batch);
+            db.LibraryItems.Add(entity);
+            batch.Imported++;
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        if (transaction is not null)
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return Result<ImportBatch>.Success(batch);
+    }
+
+    /// <summary>Overwrite: removes every item (with its snapshot, progress, notes and overrides) and the custom statuses.</summary>
+    private static async Task ClearLibraryAsync(LibraryDbContext db, CancellationToken ct)
+    {
+        // Cascade delete removes snapshots/progress/notes/overrides with their item.
+        db.LibraryItems.RemoveRange(await db.LibraryItems.ToListAsync(ct).ConfigureAwait(false));
+        var customStatuses = await db.TrackingStatuses
+            .Where(s => !s.IsDefault)
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (customStatuses.Count > 0)
+            db.TrackingStatuses.RemoveRange(customStatuses);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Merge: the titles already in the library, and the trashed ones a backup item may restore.</summary>
+    private static async Task<(HashSet<(int MalId, MediaType MediaType)> Active,
+            Dictionary<(int MalId, MediaType MediaType), LibraryItem> Trashed)>
+        LoadLocalKeysAsync(LibraryDbContext db, CancellationToken ct)
+    {
+        var active = new HashSet<(int MalId, MediaType MediaType)>();
+        var trashed = new Dictionary<(int MalId, MediaType MediaType), LibraryItem>();
+        foreach (var local in await db.LibraryItems.ToListAsync(ct).ConfigureAwait(false))
+        {
+            if (local.DeletedAt is null)
+                active.Add((local.MalId, local.MediaType));
+            else
+                trashed[(local.MalId, local.MediaType)] = local;
+        }
+        return (active, trashed);
+    }
+
+    /// <summary>Checks a backup item's id and media type; logs and returns false for an item to skip.</summary>
+    private bool TryReadKey(LibraryItemDto dto, out MediaType mediaType)
+    {
+        mediaType = default;
+        if (dto.MalId <= 0)
+        {
+            logger.LogWarning("Skipping backup item with invalid MalId {MalId}", dto.MalId);
+            return false;
+        }
+
+        if (!TryParseMediaType(dto.MediaType, out mediaType))
+        {
+            logger.LogWarning(
+                "Skipping backup item {MalId}: unknown media type '{MediaType}'",
+                dto.MalId, dto.MediaType);
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Never trusts a CoverLocalPath from the backup file. Points directly to this machine's
+    /// canonical cover file if already on disk; otherwise queues the remote download to run
+    /// AFTER the SQLite transaction commits.
+    /// </summary>
+    private void PlanCover(LibraryItem entity, MediaType mediaType, ImportBatch batch)
+    {
+        if (entity.Snapshot is not { } snap) return;
+
+        var existingLocal = coverStore.GetExistingLocalPath(entity.MalId, mediaType);
+        if (existingLocal is not null)
+        {
+            snap.CoverLocalPath = existingLocal;
+            batch.ReferencedCovers.Add(Path.GetFullPath(existingLocal));
+        }
+        else if (HttpUrlGuard.IsTrustedCoverUrl(snap.CoverOriginalUrl))
+        {
+            batch.PendingCovers.Add(new PendingCover(entity, entity.MalId, mediaType, snap.CoverOriginalUrl!));
+        }
+        else if (!string.IsNullOrWhiteSpace(snap.CoverOriginalUrl))
+        {
+            // Not a MyAnimeList/AniList CDN: the URL is kept with the item, but
+            // nothing is fetched from it. A later refresh brings the real cover.
+            batch.UntrustedCovers++;
+        }
+    }
+
+    /// <summary>
+    /// Downloads the queued covers, stores their paths and (Overwrite) sweeps covers no item uses.
+    /// Returns how many covers were saved; a failure is logged, not thrown, as the items are already in.
+    /// </summary>
+    private async Task<int> FinishCoversAsync(
+        ImportBatch batch, ImportMode mode, string filePath, IProgress<ImportProgress>? progress, CancellationToken ct)
+    {
+        var coversSaved = 0;
+        try
+        {
+            if (batch.PendingCovers.Count > 0)
+            {
+                var downloaded = await DownloadCoversAsync(batch.PendingCovers, progress, ct).ConfigureAwait(false);
+                if (downloaded.Count > 0)
+                {
+                    foreach (var path in downloaded.Values)
+                        batch.ReferencedCovers.Add(Path.GetFullPath(path));
+                    await SaveCoverPathsAsync(downloaded, ct).ConfigureAwait(false);
+                    coversSaved = downloaded.Count;
+                }
+            }
+
+            if (mode == ImportMode.Overwrite)
+                coverStore.SweepUnreferenced(batch.ReferencedCovers);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Import from {Path} saved the library, but finishing its covers failed", filePath);
+        }
+        return coversSaved;
+    }
+
+    /// <summary>Downloads covers four at a time; returns library item id → saved cover path.</summary>
+    private async Task<Dictionary<int, string>> DownloadCoversAsync(
+        List<PendingCover> pending, IProgress<ImportProgress>? progress, CancellationToken ct)
+    {
+        var downloaded = new ConcurrentBag<(int LibraryItemId, string Path)>();
+        var coverTotal = pending.Count;
+        var coversDone = 0;
+        var reportLock = new object();
+        Report(progress, ImportStage.DownloadingCovers, SaveEndsAt, 0, coverTotal);
+
+        await Parallel.ForEachAsync(
+            pending,
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
+            async (work, token) =>
+            {
+                var path = await coverStore.EnsureAsync(work.MalId, work.MediaType, work.Url, token)
+                    .ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(path))
+                    downloaded.Add((work.Entity.Id, path));
+
+                // Locked so reports go out in increasing order and the bar never steps back.
+                lock (reportLock)
+                {
+                    coversDone++;
+                    Report(progress, ImportStage.DownloadingCovers,
+                        SaveEndsAt + (1 - SaveEndsAt) * coversDone / coverTotal,
+                        coversDone, coverTotal);
+                }
+            }).ConfigureAwait(false);
+
+        return downloaded.ToDictionary(d => d.LibraryItemId, d => d.Path);
+    }
+
+    private async Task SaveCoverPathsAsync(Dictionary<int, string> byItemId, CancellationToken ct)
+    {
+        await using var coverDb = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var itemIds = byItemId.Keys.ToList();
+        var snapshots = await coverDb.Snapshots
+            .Where(s => itemIds.Contains(s.LibraryItemId))
+            .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var snap in snapshots)
+        {
+            if (byItemId.TryGetValue(snap.LibraryItemId, out var resolvedPath))
+                snap.CoverLocalPath = resolvedPath;
+        }
+        await coverDb.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
     // ── Status reconciliation ──────────────────────────────────────────────────
@@ -422,7 +488,7 @@ public sealed class ExportService(
             ? Math.Round(Math.Clamp(dto.UserRating.Value, 0m, 10m), 1, MidpointRounding.AwayFromZero)
             : (decimal?)null;
 
-        var item = new LibraryItem
+        return new LibraryItem
         {
             MalId = dto.MalId,
             MediaType = mediaType,
@@ -471,50 +537,47 @@ public sealed class ExportService(
                     PlatformName = o.PlatformName.Trim(),
                     Url = HttpUrlGuard.SanitizeWebUrl(o.Url),
                     AddedAt = o.AddedAt == default ? DateTime.UtcNow : o.AddedAt
-                }).ToList()
+                }).ToList(),
+            Snapshot = dto.Snapshot is { } snapshot ? BuildSnapshot(snapshot, dto.MalId) : null
         };
-
-        if (dto.Snapshot is { } s)
-        {
-            item.Snapshot = new MediaSnapshot
-            {
-                Title = string.IsNullOrWhiteSpace(s.Title) ? $"#{dto.MalId}" : s.Title,
-                TitleJapanese = s.TitleJapanese,
-                Synopsis = s.Synopsis,
-                Type = s.Type,
-                Status = s.Status,
-                Studio = s.Studio,
-                TotalEpisodes = s.TotalEpisodes is > 0 ? s.TotalEpisodes : null,
-                TotalChapters = s.TotalChapters is > 0 ? s.TotalChapters : null,
-                TotalVolumes = s.TotalVolumes is > 0 ? s.TotalVolumes : null,
-                AiringStart = s.AiringStart,
-                AiringEnd = s.AiringEnd,
-                Season = s.Season,
-                Year = s.Year,
-                MalScore = s.MalScore,
-                Genres = NameList.Clean(s.Genres) ?? "[]",
-                CoverLocalPath = null,
-                CoverOriginalUrl = HttpUrlGuard.SanitizeWebUrl(s.CoverOriginalUrl),
-                StreamingPlatforms = s.StreamingPlatforms,
-                SnapshotAt = s.SnapshotAt == default ? DateTime.UtcNow : s.SnapshotAt,
-                TitleEnglish = s.TitleEnglish,
-                Themes = NameList.Clean(s.Themes),
-                Demographics = NameList.Clean(s.Demographics),
-                DurationMinutes = s.DurationMinutes is > 0 ? s.DurationMinutes : null,
-                AgeRating = s.AgeRating,
-                Source = s.Source,
-                Authors = NameList.Clean(s.Authors),
-                // Older files carry no version: their snapshots are Legacy and get backfilled.
-                // Partial (fallback-source data) is kept as such, so it is still completed later.
-                DataVersion = s.DataVersion is MediaDataVersion.Partial
-                              or (>= MediaDataVersion.Legacy and <= MediaDataVersion.Current)
-                    ? s.DataVersion.Value
-                    : MediaDataVersion.Legacy
-            };
-        }
-
-        return item;
     }
+
+    private static MediaSnapshot BuildSnapshot(SnapshotDto s, int malId) =>
+        new()
+        {
+            Title = string.IsNullOrWhiteSpace(s.Title) ? $"#{malId}" : s.Title,
+            TitleJapanese = s.TitleJapanese,
+            Synopsis = s.Synopsis,
+            Type = s.Type,
+            Status = s.Status,
+            Studio = s.Studio,
+            TotalEpisodes = s.TotalEpisodes is > 0 ? s.TotalEpisodes : null,
+            TotalChapters = s.TotalChapters is > 0 ? s.TotalChapters : null,
+            TotalVolumes = s.TotalVolumes is > 0 ? s.TotalVolumes : null,
+            AiringStart = s.AiringStart,
+            AiringEnd = s.AiringEnd,
+            Season = s.Season,
+            Year = s.Year,
+            MalScore = s.MalScore,
+            Genres = NameList.Clean(s.Genres) ?? "[]",
+            CoverLocalPath = null,
+            CoverOriginalUrl = HttpUrlGuard.SanitizeWebUrl(s.CoverOriginalUrl),
+            StreamingPlatforms = s.StreamingPlatforms,
+            SnapshotAt = s.SnapshotAt == default ? DateTime.UtcNow : s.SnapshotAt,
+            TitleEnglish = s.TitleEnglish,
+            Themes = NameList.Clean(s.Themes),
+            Demographics = NameList.Clean(s.Demographics),
+            DurationMinutes = s.DurationMinutes is > 0 ? s.DurationMinutes : null,
+            AgeRating = s.AgeRating,
+            Source = s.Source,
+            Authors = NameList.Clean(s.Authors),
+            // Older files carry no version: their snapshots are Legacy and get backfilled.
+            // Partial (fallback-source data) is kept as such, so it is still completed later.
+            DataVersion = s.DataVersion is MediaDataVersion.Partial
+                          or (>= MediaDataVersion.Legacy and <= MediaDataVersion.Current)
+                ? s.DataVersion.Value
+                : MediaDataVersion.Legacy
+        };
 
     private static LibraryItemDto ToDto(LibraryItem i) => new()
     {
