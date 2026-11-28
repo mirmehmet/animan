@@ -10,17 +10,17 @@ namespace AniMan.Views.Stats;
 
 public partial class StatsPage : UserControl
 {
-    private readonly INavigationService _navigationService;
+    private readonly LibraryNavigator _libraryNavigator;
     private readonly ILogger<StatsPage> _logger;
 
     // A field initializer runs before InitializeComponent, so the first visit's time includes building the page.
     private readonly PageTiming _timing = new() { Page = "Stats" };
 
-    public StatsPage(StatsViewModel viewModel, INavigationService navigationService, ILogger<StatsPage> logger)
+    public StatsPage(StatsViewModel viewModel, LibraryNavigator libraryNavigator, ILogger<StatsPage> logger)
     {
         InitializeComponent();
         DataContext = viewModel;
-        _navigationService = navigationService;
+        _libraryNavigator = libraryNavigator;
         _logger = logger;
         _timing.Logger = logger;
 
@@ -47,9 +47,6 @@ public partial class StatsPage : UserControl
     /// <summary>A chart element was clicked: open that library page with the matching filter.</summary>
     private void OnOpenLibraryRequested(object? sender, LibraryFilterRequest request)
     {
-        LibraryNavigationState.PendingFilter = request;
-        _navigationService.Navigate(request.MediaType == MediaType.Anime
-            ? typeof(Library.AnimeLibraryPage)
-            : typeof(Library.MangaLibraryPage));
+        _libraryNavigator.OpenFiltered(request);
     }
 }

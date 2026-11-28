@@ -4,6 +4,7 @@
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:loc="clr-namespace:AniMan.Localization"
              xmlns:vm="clr-namespace:AniMan.ViewModels.Settings"
+             xmlns:theming="clr-namespace:AniMan.Theming"
              xmlns:domain="clr-namespace:AniMan.Core.Domain.Models;assembly=AniMan.Core"
              d:DesignHeight="700" d:DesignWidth="800"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -32,23 +33,23 @@
                                      Content="{loc:Loc Settings_ThemeLight}"
                                      IsChecked="{Binding SelectedThemeMode,
                                          Converter={StaticResource EqualityConverter},
-                                         ConverterParameter={x:Static vm:ThemeMode.Light}, Mode=OneWay}"
+                                         ConverterParameter={x:Static theming:ThemeMode.Light}, Mode=OneWay}"
                                      Command="{Binding SetThemeModeCommand}"
-                                     CommandParameter="{x:Static vm:ThemeMode.Light}"/>
+                                     CommandParameter="{x:Static theming:ThemeMode.Light}"/>
                         <RadioButton Style="{StaticResource SegmentRadioButton}" GroupName="ThemeMode"
                                      Content="{loc:Loc Settings_ThemeDark}"
                                      IsChecked="{Binding SelectedThemeMode,
                                          Converter={StaticResource EqualityConverter},
-                                         ConverterParameter={x:Static vm:ThemeMode.Dark}, Mode=OneWay}"
+                                         ConverterParameter={x:Static theming:ThemeMode.Dark}, Mode=OneWay}"
                                      Command="{Binding SetThemeModeCommand}"
-                                     CommandParameter="{x:Static vm:ThemeMode.Dark}"/>
+                                     CommandParameter="{x:Static theming:ThemeMode.Dark}"/>
                         <RadioButton Style="{StaticResource SegmentRadioButton}" GroupName="ThemeMode"
                                      Content="{loc:Loc Settings_ThemeSystem}"
                                      IsChecked="{Binding SelectedThemeMode,
                                          Converter={StaticResource EqualityConverter},
-                                         ConverterParameter={x:Static vm:ThemeMode.System}, Mode=OneWay}"
+                                         ConverterParameter={x:Static theming:ThemeMode.System}, Mode=OneWay}"
                                      Command="{Binding SetThemeModeCommand}"
-                                     CommandParameter="{x:Static vm:ThemeMode.System}"/>
+                                     CommandParameter="{x:Static theming:ThemeMode.System}"/>
                     </StackPanel>
                 </Border>
             </ui:CardControl>

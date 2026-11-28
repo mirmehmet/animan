@@ -9,7 +9,6 @@ using AniMan.Core.Library;
 using AniMan.Imaging;
 using AniMan.Localization;
 using AniMan.Navigation;
-using AniMan.ViewModels.Detail;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -411,7 +410,7 @@ public abstract partial class LibraryViewModelBase : ObservableObject
             ProgressWatched = entry.ProgressDone,
             ProgressTotal = GetTotal(snap),
             Format = NullIfBlank(snap?.Type),
-            Year = ResolveYear(snap),
+            Year = MediaYear.Of(snap),
             Genres = NameList.Parse(snap?.Genres),
             Themes = NameList.Parse(snap?.Themes),
             Demographics = NameList.Parse(snap?.Demographics),
@@ -626,16 +625,5 @@ public abstract partial class LibraryViewModelBase : ObservableObject
     private static string? NullIfBlank(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    /// <summary>Season year when known; otherwise the year the title started airing/publishing.</summary>
-    internal static int? ResolveYear(MediaSnapshot? snap)
-    {
-        if (snap?.Year is > 0) return snap.Year;
-        var start = snap?.AiringStart;
-        return start is { Length: >= 4 } &&
-               int.TryParse(start.AsSpan(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var year) &&
-               year > 1900
-            ? year
-            : null;
-    }
 
 }

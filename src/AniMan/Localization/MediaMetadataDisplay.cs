@@ -1,8 +1,7 @@
 using System.Globalization;
 using AniMan.Core.Common;
-using AniMan.Localization;
 
-namespace AniMan.ViewModels.Detail;
+namespace AniMan.Localization;
 
 internal static class MediaMetadataDisplay
 {

@@ -4,7 +4,6 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
-using ThemeMode = AniMan.ViewModels.Settings.ThemeMode;
 
 namespace AniMan.Theming;
 

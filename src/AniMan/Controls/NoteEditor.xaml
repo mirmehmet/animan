@@ -1,0 +1,33 @@
+<UserControl x:Class="AniMan.Controls.NoteEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:ctrl="clr-namespace:AniMan.Controls">
+    <Grid>
+        <!-- Editing: plain Markdown text. No clear button: one click wiped the whole note with no undo. -->
+        <ui:TextBox x:Name="Editor"
+                    AcceptsReturn="True" MinHeight="80"
+                    TextWrapping="Wrap"
+                    ClearButtonEnabled="False"
+                    ctrl:NoteEditing.ListContinuation="True"
+                    GotKeyboardFocus="OnEditorGotKeyboardFocus"
+                    LostFocus="OnEditorLostFocus"
+                    PreviewKeyDown="OnEditorPreviewKeyDown"/>
+
+        <!-- Reading: the same note formatted; click (or Tab into it) to edit. -->
+        <Border x:Name="Viewer"
+                Visibility="Collapsed"
+                MinHeight="80"
+                Padding="11,7,11,8"
+                BorderThickness="1"
+                CornerRadius="{DynamicResource ControlCornerRadius}"
+                Background="{DynamicResource ControlFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource ControlElevationBorderBrush}"
+                Cursor="IBeam"
+                Focusable="True"
+                GotKeyboardFocus="OnViewerGotKeyboardFocus"
+                MouseLeftButtonUp="OnViewerMouseLeftButtonUp">
+            <ctrl:NoteMarkdownView x:Name="Rendered" TaskToggled="OnTaskToggled"/>
+        </Border>
+    </Grid>
+</UserControl>

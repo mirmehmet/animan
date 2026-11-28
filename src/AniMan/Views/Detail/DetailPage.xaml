@@ -288,11 +288,9 @@
                         Visibility="{Binding IsPreviewMode,
                             Converter={StaticResource InverseBoolToVisibilityConverter}}">
                 <TextBlock Text="{loc:Loc Detail_SeriesNotes}" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                <ui:TextBox x:Name="SeriesNoteTextBox"
-                            Text="{Binding SeriesNote, UpdateSourceTrigger=PropertyChanged}"
-                            AcceptsReturn="True" MinHeight="80"
-                            PlaceholderText="{loc:Loc Detail_NotesPlaceholder}"
-                            LostFocus="OnSeriesNoteLostFocus"/>
+                <ctrl:NoteEditor Text="{Binding SeriesNote, UpdateSourceTrigger=PropertyChanged}"
+                                 PlaceholderText="{loc:Loc Detail_NotesPlaceholder}"
+                                 EditFinished="OnSeriesNoteEditFinished"/>
             </StackPanel>
 
             <!-- Episode (anime) or chapter (manga) list, library mode -->

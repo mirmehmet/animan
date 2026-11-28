@@ -12,8 +12,6 @@ using Microsoft.Extensions.Logging;
 
 namespace AniMan.ViewModels.Settings;
 
-public enum ThemeMode { Light, Dark, System }
-
 public record StartupPageOption(string Key, string Display);
 
 public partial class SettingsViewModel(

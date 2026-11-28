@@ -19,27 +19,25 @@ namespace AniMan.Views.Detail;
 
 public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls.ITransientPage
 {
-    internal static WeakReference<DetailPage>? ActiveInstance { get; private set; }
-
-    private readonly IContentDialogService _dialogService;
+    private readonly Dialogs.IAppDialogs _dialogs;
     private readonly ISnackbarService _snackbar;
     private readonly INavigationService _navigationService;
-    private readonly NavigationBag _navigationBag;
+    private readonly DetailNavigator _detailNavigator;
     private readonly ILogger<DetailPage> _logger;
 
     public DetailPage(
         DetailViewModel viewModel,
-        IContentDialogService dialogService,
+        Dialogs.IAppDialogs dialogs,
         ISnackbarService snackbar,
-        NavigationBag navigationBag,
+        DetailNavigator detailNavigator,
         INavigationService navigationService,
         ILogger<DetailPage> logger)
     {
         InitializeComponent();
-        _dialogService = dialogService;
+        _dialogs = dialogs;
         _snackbar = snackbar;
         _navigationService = navigationService;
-        _navigationBag = navigationBag;
+        _detailNavigator = detailNavigator;
         _logger = logger;
         DataContext = viewModel;
         viewModel.AutoCompleteRequested += OnAutoCompleteRequested;
@@ -48,11 +46,7 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
         viewModel.SoftDeleteCompleted += OnSoftDeleteCompleted;
         viewModel.ActionFailed += (_, e) => _snackbar.ShowFailure(e.TitleKey, e.Kind);
         viewModel.ConfirmClearLaterProgress = ConfirmClearLaterProgressAsync;
-        Unloaded += (_, _) =>
-        {
-            if (ActiveInstance?.TryGetTarget(out var active) == true && ReferenceEquals(active, this))
-                ActiveInstance = null;
-        };
+        Unloaded += (_, _) => _detailNavigator.PageLeft(this);
     }
 
     internal bool HasPendingEdits
@@ -100,16 +94,15 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
     // Fires on every navigation to this page (robust against page caching).
     public async Task OnNavigatedToAsync()
     {
-        ActiveInstance = new WeakReference<DetailPage>(this);
-        var args = _navigationBag.Consume<DetailNavigationArgs>();
+        _detailNavigator.PageShown(this);
+        var args = _detailNavigator.TakeArgs();
         if (args is not null)
             await ((DetailViewModel)DataContext).InitializeFromArgsAsync(args);
     }
 
     public async Task OnNavigatedFromAsync()
     {
-        if (ActiveInstance?.TryGetTarget(out var active) == true && ReferenceEquals(active, this))
-            ActiveInstance = null;
+        _detailNavigator.PageLeft(this);
 
         ((DetailViewModel)DataContext).CancelLoads();
         await FlushPendingEditsAsync();
@@ -119,17 +112,12 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
     {
         try
         {
-            var dialog = new ContentDialog
-            {
-                Title = LocalizationManager.Get("Detail_ClearLaterTitle"),
-                Content = string.Format(LocalizationManager.Culture,
+            return await _dialogs.ConfirmAsync(
+                LocalizationManager.Get("Detail_ClearLaterTitle"),
+                string.Format(LocalizationManager.Culture,
                     LocalizationManager.Get(request.IsManga ? "Detail_ClearLaterContentManga" : "Detail_ClearLaterContent"),
                     request.Number, request.LaterMarks),
-                PrimaryButtonText = LocalizationManager.Get("Detail_ClearLaterConfirm"),
-                CloseButtonText = LocalizationManager.Get("Common_Cancel")
-            };
-
-            return await _dialogService.ShowAsync(dialog, CancellationToken.None) == ContentDialogResult.Primary;
+                LocalizationManager.Get("Detail_ClearLaterConfirm"));
         }
         catch (Exception ex)
         {
@@ -161,17 +149,11 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
                 TextWrapping = TextWrapping.Wrap,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto
             };
+            AniMan.Controls.NoteEditing.SetListContinuation(textBox, true);
 
-            var dialog = new ContentDialog
-            {
-                Title = LocalizationManager.Get("Detail_NoteDialogTitle"),
-                Content = textBox,
-                PrimaryButtonText = LocalizationManager.Get("Common_Save"),
-                CloseButtonText = LocalizationManager.Get("Common_Cancel")
-            };
-
-            var result = await _dialogService.ShowAsync(dialog, CancellationToken.None);
-            if (result != ContentDialogResult.Primary) return;
+            if (!await _dialogs.ConfirmAsync(
+                    LocalizationManager.Get("Detail_NoteDialogTitle"), textBox, LocalizationManager.Get("Common_Save")))
+                return;
 
             var vm = (DetailViewModel)DataContext;
             await vm.SaveItemNoteAsync(e.EpisodeNumber, e.ChapterNumber, textBox.Text);
@@ -188,7 +170,7 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
         {
             var vm = (DetailViewModel)DataContext;
             var statusId = await Dialogs.AddToLibraryDialog.ShowAsync(
-                _dialogService, vm.MediaSnapshot?.Title ?? string.Empty, e.MediaType == MediaType.Manga);
+                _dialogs, vm.MediaSnapshot?.Title ?? string.Empty, e.MediaType == MediaType.Manga);
             if (statusId is null || vm.IsAddingToLibrary) return;
 
             var result = await vm.AddToLibraryAndReloadAsync(e.MalId, e.MediaType, statusId.Value);
@@ -209,16 +191,10 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
             var titleKey = e.IsManga ? "Detail_AutoCompleteTitleManga" : "Detail_AutoCompleteTitle";
             var contentKey = e.IsManga ? "Detail_AutoCompleteContentManga" : "Detail_AutoCompleteContent";
 
-            var dialog = new ContentDialog
-            {
-                Title = LocalizationManager.Get(titleKey),
-                Content = LocalizationManager.Get(contentKey),
-                PrimaryButtonText = LocalizationManager.Get("Detail_AutoCompletePrimary"),
-                CloseButtonText = LocalizationManager.Get("Detail_AutoCompleteClose")
-            };
-
-            var result = await _dialogService.ShowAsync(dialog, CancellationToken.None);
-            if (result == ContentDialogResult.Primary)
+            if (await _dialogs.ConfirmAsync(
+                    LocalizationManager.Get(titleKey), LocalizationManager.Get(contentKey),
+                    LocalizationManager.Get("Detail_AutoCompletePrimary"),
+                    LocalizationManager.Get("Detail_AutoCompleteClose")))
             {
                 var vm = (DetailViewModel)DataContext;
                 await vm.UpdateStatusCommand.ExecuteAsync(TrackingStatusIds.Completed);
@@ -249,16 +225,10 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
             var vm = (DetailViewModel)DataContext;
             var title = vm.MediaSnapshot?.Title ?? string.Empty;
 
-            var dialog = new ContentDialog
-            {
-                Title = string.Format(LocalizationManager.Get("Detail_DeleteTitle"), title),
-                Content = LocalizationManager.Get("Detail_DeleteContent"),
-                PrimaryButtonText = LocalizationManager.Get("Detail_DeleteConfirm"),
-                CloseButtonText = LocalizationManager.Get("Common_Cancel")
-            };
-
-            var result = await _dialogService.ShowAsync(dialog, CancellationToken.None);
-            if (result == ContentDialogResult.Primary)
+            if (await _dialogs.ConfirmAsync(
+                    string.Format(LocalizationManager.Get("Detail_DeleteTitle"), title),
+                    LocalizationManager.Get("Detail_DeleteContent"),
+                    LocalizationManager.Get("Detail_DeleteConfirm")))
                 await vm.SoftDeleteCommand.ExecuteAsync(null);
         }
         catch (Exception ex)
@@ -307,7 +277,7 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
         }
     }
 
-    private async void OnSeriesNoteLostFocus(object sender, RoutedEventArgs e)
+    private async void OnSeriesNoteEditFinished(object sender, RoutedEventArgs e)
     {
         try
         {

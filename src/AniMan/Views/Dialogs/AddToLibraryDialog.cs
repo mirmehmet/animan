@@ -15,7 +15,7 @@ internal static class AddToLibraryDialog
 {
     /// <summary>Shows the dialog; returns the chosen status id, or null when cancelled.</summary>
     public static async Task<int?> ShowAsync(
-        IContentDialogService dialogService, string mediaTitle, bool isManga)
+        IAppDialogs dialogs, string mediaTitle, bool isManga)
     {
         var statusItems = isManga
             ? new[]
@@ -58,17 +58,8 @@ internal static class AddToLibraryDialog
         });
         panel.Children.Add(comboBox);
 
-        var dialog = new ContentDialog
-        {
-            Title = LocalizationManager.Get("Discover_AddToLibrary"),
-            Content = panel,
-            PrimaryButtonText = LocalizationManager.Get("Common_Add"),
-            CloseButtonText = LocalizationManager.Get("Common_Cancel")
-        };
-
-        var result = await dialogService.ShowAsync(dialog, CancellationToken.None);
-        return result == ContentDialogResult.Primary
-            ? statusItems[comboBox.SelectedIndex].Id
-            : null;
+        var added = await dialogs.ConfirmAsync(
+            LocalizationManager.Get("Discover_AddToLibrary"), panel, LocalizationManager.Get("Common_Add"));
+        return added ? statusItems[comboBox.SelectedIndex].Id : null;
     }
 }

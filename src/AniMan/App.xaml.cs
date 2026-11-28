@@ -27,7 +27,8 @@ public partial class App : Application
     private static bool _languageMetadataOverridden;
     private static bool _restartRequested;
 
-    public static IServiceProvider Services { get; private set; } = null!;
+    // Only App resolves from the container (startup, migrations, exit); everything else is injected.
+    private static IServiceProvider Services { get; set; } = null!;
 
     private static Serilog.ILogger AppLogger => Log.ForContext<App>();
 
@@ -81,7 +82,7 @@ public partial class App : Application
 
             // SystemThemeWatcher needs a window handle — attach AFTER Show(), without
             // re-applying the theme (which would briefly reset DynamicResource values).
-            if (themeMode == ViewModels.Settings.ThemeMode.System)
+            if (themeMode == Theming.ThemeMode.System)
                 Theming.AppThemeManager.AttachSystemWatcher(mainWindow);
 
             // Fill extended metadata for snapshots from older versions/backups, in the
@@ -187,9 +188,11 @@ public partial class App : Application
             sp => new ServiceProviderPageProvider(sp));
         services.AddSingleton<INavigationService, NavigationService>();
         services.AddSingleton<IContentDialogService, ContentDialogService>();
+        services.AddSingleton<Views.Dialogs.IAppDialogs, Views.Dialogs.AppDialogs>();
         services.AddSingleton<ISnackbarService, SnackbarService>();
         services.AddSingleton<NavigationBag>();
         services.AddSingleton<DetailNavigator>();
+        services.AddSingleton<LibraryNavigator>();
         services.AddSingleton<BusyOverlayViewModel>();
 
         // Pages: Main tab pages are Singletons so their VisualTrees are preserved and not leaked/duplicated across navigations.
@@ -264,7 +267,7 @@ public partial class App : Application
             .CreateLogger();
     }
 
-    private static void ApplyTheme(ViewModels.Settings.ThemeMode mode) =>
+    private static void ApplyTheme(Theming.ThemeMode mode) =>
         Theming.AppThemeManager.Apply(mode);
 
     protected override void OnExit(ExitEventArgs e)

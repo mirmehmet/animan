@@ -16,6 +16,7 @@ public partial class LibraryView : UserControl
 {
     private LibraryViewModelBase? _viewModel;
     private DetailNavigator? _detail;
+    private LibraryNavigator? _library;
     private ILogger? _logger;
 
     // A field initializer runs before InitializeComponent, so the first visit's time includes building this view.
@@ -31,10 +32,11 @@ public partial class LibraryView : UserControl
         };
     }
 
-    public void Attach(LibraryViewModelBase viewModel, DetailNavigator detail, ILogger logger)
+    public void Attach(LibraryViewModelBase viewModel, DetailNavigator detail, LibraryNavigator library, ILogger logger)
     {
         _viewModel = viewModel;
         _detail = detail;
+        _library = library;
         _logger = logger;
         _timing.Page = $"Library {viewModel.MediaType}";
         _timing.Logger = logger;
@@ -52,7 +54,7 @@ public partial class LibraryView : UserControl
             visit.DataLoaded();
 
             // Arriving from Stats with a filter (e.g. a clicked genre or year).
-            if (LibraryNavigationState.TakeFilter(_viewModel.MediaType) is { } request)
+            if (_library?.TakeFilter(_viewModel.MediaType) is { } request)
                 _viewModel.ApplyExternalFilter(request);
 
             await visit.LogWhenRenderedAsync(Dispatcher);

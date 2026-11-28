@@ -16,7 +16,7 @@ namespace AniMan.Views.Discover;
 public partial class DiscoverPage : SWC.UserControl
 {
     private readonly DiscoverViewModel _vm;
-    private readonly IContentDialogService _dialogService;
+    private readonly Dialogs.IAppDialogs _dialogs;
     private readonly ISnackbarService _snackbar;
     private readonly DetailNavigator _detail;
     private readonly ILogger<DiscoverPage> _logger;
@@ -27,14 +27,14 @@ public partial class DiscoverPage : SWC.UserControl
 
     public DiscoverPage(
         DiscoverViewModel viewModel,
-        IContentDialogService dialogService,
+        Dialogs.IAppDialogs dialogs,
         ISnackbarService snackbar,
         DetailNavigator detail,
         ILogger<DiscoverPage> logger)
     {
         InitializeComponent();
         _vm = viewModel;
-        _dialogService = dialogService;
+        _dialogs = dialogs;
         _snackbar = snackbar;
         _detail = detail;
         _logger = logger;
@@ -131,7 +131,7 @@ public partial class DiscoverPage : SWC.UserControl
         try
         {
             var statusId = await Dialogs.AddToLibraryDialog.ShowAsync(
-                _dialogService, card.Title, card.MediaType == MediaType.Manga);
+                _dialogs, card.Title, card.MediaType == MediaType.Manga);
             if (statusId is null) return;
 
             card.IsAdding = true;

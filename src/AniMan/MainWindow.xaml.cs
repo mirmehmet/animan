@@ -14,6 +14,7 @@ public partial class MainWindow : FluentWindow
     private readonly ISettingsService _settingsService;
     private readonly DiscoverViewModel _discoverViewModel;
     private readonly BusyOverlayViewModel _busyOverlay;
+    private readonly Navigation.DetailNavigator _detailNavigator;
     private readonly ISnackbarService _snackbar;
     private readonly ILogger<MainWindow> _logger;
 
@@ -24,6 +25,7 @@ public partial class MainWindow : FluentWindow
         ISettingsService settingsService,
         DiscoverViewModel discoverViewModel,
         BusyOverlayViewModel busyOverlay,
+        Navigation.DetailNavigator detailNavigator,
         ILogger<MainWindow> logger)
     {
         InitializeComponent();
@@ -38,6 +40,7 @@ public partial class MainWindow : FluentWindow
         _settingsService = settingsService;
         _discoverViewModel = discoverViewModel;
         _busyOverlay = busyOverlay;
+        _detailNavigator = detailNavigator;
         _snackbar = snackbarService;
         _logger = logger;
         navigationService.SetNavigationControl(RootNavigation);
@@ -102,9 +105,7 @@ public partial class MainWindow : FluentWindow
         // Saved synchronously: during Application.Shutdown (Windows sign-out, restart after an
         // import) a cancelled Closing is ignored, so an async save could be cut off and lose
         // the user's unsaved note. A local SQLite write is fast enough to block for.
-        if (Views.Detail.DetailPage.ActiveInstance is not { } activePage ||
-            !activePage.TryGetTarget(out var detailPage) ||
-            !detailPage.HasPendingEdits)
+        if (_detailNavigator.ActivePage is not { HasPendingEdits: true } detailPage)
         {
             return;
         }

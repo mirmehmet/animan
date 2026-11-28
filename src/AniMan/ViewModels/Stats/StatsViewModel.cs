@@ -7,7 +7,6 @@ using AniMan.Core.Interfaces;
 using AniMan.Core.Statistics;
 using AniMan.Localization;
 using AniMan.Navigation;
-using AniMan.ViewModels.Library;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -231,7 +230,7 @@ public partial class StatsViewModel : ObservableObject
                 : item.ChapterProgress.Count(c => c.IsRead),
             UnitDates = dates.ToList(),
             CompletedAt = item.CompletedAt,
-            Year = LibraryViewModelBase.ResolveYear(snap),
+            Year = Core.Library.MediaYear.Of(snap),
             Genres = NameList.Parse(snap?.Genres)
         };
     }

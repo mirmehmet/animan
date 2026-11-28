@@ -5,6 +5,7 @@ using AniMan.Core.Interfaces;
 using AniMan.Localization;
 using AniMan.ViewModels;
 using AniMan.ViewModels.Settings;
+using AniMan.Views.Dialogs;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using Wpf.Ui;
@@ -15,7 +16,7 @@ namespace AniMan.Views.Settings;
 public partial class SettingsPage : UserControl
 {
     private readonly SettingsViewModel _viewModel;
-    private readonly IContentDialogService _dialogService;
+    private readonly IAppDialogs _dialogs;
     private readonly ISnackbarService _snackbar;
     private readonly BusyOverlayViewModel _busy;
     private readonly ILogger<SettingsPage> _logger;
@@ -25,14 +26,14 @@ public partial class SettingsPage : UserControl
 
     public SettingsPage(
         SettingsViewModel viewModel,
-        IContentDialogService dialogService,
+        IAppDialogs dialogs,
         ISnackbarService snackbar,
         BusyOverlayViewModel busy,
         ILogger<SettingsPage> logger)
     {
         InitializeComponent();
         _viewModel = viewModel;
-        _dialogService = dialogService;
+        _dialogs = dialogs;
         _snackbar = snackbar;
         _busy = busy;
         _logger = logger;
@@ -59,13 +60,9 @@ public partial class SettingsPage : UserControl
     {
         try
         {
-            var dialog = new ContentDialog
-            {
-                Title = LocalizationManager.Get("Settings_RestartTitle"),
-                Content = LocalizationManager.Get("Settings_RestartMessage"),
-                CloseButtonText = LocalizationManager.Get("Common_Ok")
-            };
-            await _dialogService.ShowAsync(dialog, CancellationToken.None);
+            await _dialogs.ShowMessageAsync(
+                LocalizationManager.Get("Settings_RestartTitle"),
+                LocalizationManager.Get("Settings_RestartMessage"));
         }
         catch (Exception ex)
         {
@@ -121,20 +118,15 @@ public partial class SettingsPage : UserControl
             };
             if (dlg.ShowDialog() != true) return;
 
-            var modeDialog = new ContentDialog
-            {
-                Title = LocalizationManager.Get("Settings_ImportModeTitle"),
-                Content = LocalizationManager.Get("Settings_ImportModeContent"),
-                PrimaryButtonText = LocalizationManager.Get("Settings_ImportModeMerge"),
-                SecondaryButtonText = LocalizationManager.Get("Settings_ImportModeOverwrite"),
-                CloseButtonText = LocalizationManager.Get("Common_Cancel")
-            };
-
-            var choice = await _dialogService.ShowAsync(modeDialog, CancellationToken.None);
+            var choice = await _dialogs.ChooseAsync(
+                LocalizationManager.Get("Settings_ImportModeTitle"),
+                LocalizationManager.Get("Settings_ImportModeContent"),
+                LocalizationManager.Get("Settings_ImportModeMerge"),
+                LocalizationManager.Get("Settings_ImportModeOverwrite"));
             var mode = choice switch
             {
-                ContentDialogResult.Primary => ImportMode.Merge,
-                ContentDialogResult.Secondary => ImportMode.Overwrite,
+                DialogChoice.First => ImportMode.Merge,
+                DialogChoice.Second => ImportMode.Overwrite,
                 _ => (ImportMode?)null
             };
             if (mode is null) return;
@@ -225,47 +217,24 @@ public partial class SettingsPage : UserControl
         var count = await _viewModel.CountLibraryItemsAsync();
         if (count == 0) return true;
 
-        var dialog = new ContentDialog
-        {
-            Title = LocalizationManager.Get("Settings_ImportReplaceConfirmTitle"),
-            Content = new System.Windows.Controls.TextBlock
-            {
-                Text = string.Format(LocalizationManager.Culture,
-                    LocalizationManager.Get("Settings_ImportReplaceConfirmContent"), count),
-                TextWrapping = TextWrapping.Wrap
-            },
-            PrimaryButtonText = LocalizationManager.Get("Settings_ImportReplaceConfirmButton"),
-            CloseButtonText = LocalizationManager.Get("Common_Cancel")
-        };
-        return await _dialogService.ShowAsync(dialog, CancellationToken.None) == ContentDialogResult.Primary;
+        return await _dialogs.ConfirmAsync(
+            LocalizationManager.Get("Settings_ImportReplaceConfirmTitle"),
+            string.Format(LocalizationManager.Culture,
+                LocalizationManager.Get("Settings_ImportReplaceConfirmContent"), count),
+            LocalizationManager.Get("Settings_ImportReplaceConfirmButton"));
     }
 
-    private async Task ShowMessageAsync(string title, string content)
-    {
-        var dialog = new ContentDialog
-        {
-            Title = title,
-            // A bare string renders unwrapped and long Turkish lines get cut off.
-            Content = new System.Windows.Controls.TextBlock { Text = content, TextWrapping = TextWrapping.Wrap },
-            CloseButtonText = LocalizationManager.Get("Common_Ok")
-        };
-        await _dialogService.ShowAsync(dialog, CancellationToken.None);
-    }
+    private Task ShowMessageAsync(string title, string content) => _dialogs.ShowMessageAsync(title, content);
 
     private async void OnEmptyTrashClicked(object sender, RoutedEventArgs e)
     {
         try
         {
-            var dialog = new ContentDialog
-            {
-                Title = LocalizationManager.Get("Settings_EmptyTrashTitle"),
-                Content = LocalizationManager.Get("Settings_EmptyTrashContent"),
-                PrimaryButtonText = LocalizationManager.Get("Settings_EmptyTrashConfirm"),
-                CloseButtonText = LocalizationManager.Get("Common_Cancel")
-            };
-
-            var result = await _dialogService.ShowAsync(dialog, CancellationToken.None);
-            if (result != ContentDialogResult.Primary) return;
+            if (!await _dialogs.ConfirmAsync(
+                    LocalizationManager.Get("Settings_EmptyTrashTitle"),
+                    LocalizationManager.Get("Settings_EmptyTrashContent"),
+                    LocalizationManager.Get("Settings_EmptyTrashConfirm")))
+                return;
 
             var emptied = await _viewModel.EmptyTrashAsync();
             if (!emptied.IsSuccess)
@@ -285,36 +254,25 @@ public partial class SettingsPage : UserControl
             var word = ConfirmationWords.GetRandom();
             var content = new DeleteConfirmationContent(word);
 
-            var dialog = new ContentDialog
-            {
-                Title = LocalizationManager.Get("Settings_DeleteAllDataTitle"),
-                Content = content,
-                PrimaryButtonText = LocalizationManager.Get("Settings_DeleteAllDataConfirm"),
-                CloseButtonText = LocalizationManager.Get("Common_Cancel"),
-                IsPrimaryButtonEnabled = false
-            };
-
-            content.ConfirmTextChanged += text =>
-                dialog.IsPrimaryButtonEnabled = string.Equals(text, word, StringComparison.Ordinal);
-
-            var result = await _dialogService.ShowAsync(dialog, CancellationToken.None);
-            if (result != ContentDialogResult.Primary) return;
+            // The confirm button stays disabled until the shown word is typed exactly.
+            var confirmed = await _dialogs.ConfirmAsync(
+                LocalizationManager.Get("Settings_DeleteAllDataTitle"), content,
+                LocalizationManager.Get("Settings_DeleteAllDataConfirm"),
+                enableConfirm: setEnabled => content.ConfirmTextChanged += text =>
+                    setEnabled(string.Equals(text, word, StringComparison.Ordinal)));
+            if (!confirmed) return;
 
             // Called directly (not through a command) so the outcome is not lost: a failed
             // reset must never be reported as "all data deleted".
             var reset = await _viewModel.DeleteAllDataAsync();
 
-            var outcome = new ContentDialog
-            {
-                Title = LocalizationManager.Get(reset.IsSuccess
+            await _dialogs.ShowMessageAsync(
+                LocalizationManager.Get(reset.IsSuccess
                     ? "Settings_DeleteAllDataSuccessTitle"
                     : "Settings_DeleteAllDataFailedTitle"),
-                Content = LocalizationManager.Get(reset.IsSuccess
+                LocalizationManager.Get(reset.IsSuccess
                     ? "Settings_DeleteAllDataSuccessContent"
-                    : "Settings_DeleteAllDataFailedContent"),
-                CloseButtonText = LocalizationManager.Get("Common_Ok")
-            };
-            await _dialogService.ShowAsync(outcome, CancellationToken.None);
+                    : "Settings_DeleteAllDataFailedContent"));
         }
         catch (Exception ex)
         {
