@@ -82,7 +82,7 @@
   <data name="Settings_Theme" xml:space="preserve"><value>Tema</value></data>
   <data name="Settings_Language" xml:space="preserve"><value>Dil</value></data>
   <data name="Settings_RestartTitle" xml:space="preserve"><value>Yeniden başlatma gerekli</value></data>
-  <data name="Settings_RestartMessage" xml:space="preserve"><value>Yeni dili uygulamak için lütfen AniMan'i yeniden başlatın.</value></data>
+  <data name="Settings_RestartMessage" xml:space="preserve"><value>Yeni dili uygulamak için lütfen AniMan'ı yeniden başlat.</value></data>
 
   <data name="Stats_Title" xml:space="preserve"><value>İstatistikler</value></data>
   <data name="Stats_EpisodesWatched" xml:space="preserve"><value>İzlenen bölüm</value></data>
@@ -91,7 +91,7 @@
   <data name="Stats_MeanScore" xml:space="preserve"><value>Ortalama puanın</value></data>
   <data name="Stats_StatusBreakdown" xml:space="preserve"><value>Durum</value></data>
   <data name="Stats_ScoreDistribution" xml:space="preserve"><value>Puanların</value></data>
-  <data name="Stats_TopGenres" xml:space="preserve"><value>En çok türler</value></data>
+  <data name="Stats_TopGenres" xml:space="preserve"><value>Öne çıkan türler</value></data>
   <data name="Stats_GenresEmpty" xml:space="preserve"><value>Bu seriler için henüz tür bilgisi yok.</value></data>
   <data name="Stats_Completed" xml:space="preserve"><value>Tamamlanan</value></data>
   <data name="Stats_ReadingNow" xml:space="preserve"><value>Okunuyor</value></data>
@@ -99,9 +99,9 @@
   <data name="Stats_HoursFormat" xml:space="preserve"><value>{0} sa</value></data>
   <data name="Stats_DaysFormat" xml:space="preserve"><value>{0} gün</value></data>
   <data name="Stats_NoRatings" xml:space="preserve"><value>Henüz puan yok</value></data>
-  <data name="Stats_MalSame" xml:space="preserve"><value>Ortalamada MAL ile aynı</value></data>
-  <data name="Stats_MalMoreGenerous" xml:space="preserve"><value>Ortalamada MAL'dan {0} cömert</value></data>
-  <data name="Stats_MalHarsher" xml:space="preserve"><value>Ortalamada MAL'dan {0} sert</value></data>
+  <data name="Stats_MalSame" xml:space="preserve"><value>MAL ile aynı</value></data>
+  <data name="Stats_MalMoreGenerous" xml:space="preserve"><value>MAL'dan {0} daha cömert</value></data>
+  <data name="Stats_MalHarsher" xml:space="preserve"><value>MAL'dan {0} daha sert</value></data>
   <data name="Stats_ClickToOpen" xml:space="preserve"><value>Kütüphanede görmek için tıkla</value></data>
   <data name="Stats_TipScore" xml:space="preserve"><value>{0} puan: {1} seri</value></data>
   <data name="Stats_TipTitles" xml:space="preserve"><value>{0}: {1} seri</value></data>
@@ -110,13 +110,13 @@
   <data name="Stats_TipChaptersOnDay" xml:space="preserve"><value>{0}: {1} bölüm</value></data>
   <data name="Stats_Activity" xml:space="preserve"><value>Etkinlik</value></data>
   <data name="Stats_PeriodLast12" xml:space="preserve"><value>Son 12 ay</value></data>
-  <data name="Stats_PeriodTopGenre" xml:space="preserve"><value>En çok tür</value></data>
+  <data name="Stats_PeriodTopGenre" xml:space="preserve"><value>Öne çıkan tür</value></data>
   <data name="Stats_PeriodBestMonth" xml:space="preserve"><value>En yoğun ay</value></data>
   <data name="Stats_DayMon" xml:space="preserve"><value>Pzt</value></data>
   <data name="Stats_DayWed" xml:space="preserve"><value>Çar</value></data>
   <data name="Stats_DayFri" xml:space="preserve"><value>Cum</value></data>
-  <data name="Stats_Less" xml:space="preserve"><value>Az</value></data>
-  <data name="Stats_More" xml:space="preserve"><value>Çok</value></data>
+  <data name="Stats_Less" xml:space="preserve"><value>Daha az</value></data>
+  <data name="Stats_More" xml:space="preserve"><value>Daha çok</value></data>
   <data name="Stats_Taste" xml:space="preserve"><value>Zevkin ve MAL</value></data>
   <data name="Stats_TasteYou" xml:space="preserve"><value>Sen</value></data>
   <data name="Stats_TasteEmpty" xml:space="preserve"><value>Karşılaştırma için bir türde (MAL'ın da puanladığı) en az 3 seriye puan ver.</value></data>
@@ -126,22 +126,22 @@
 
   <data name="Discover_Title" xml:space="preserve"><value>Ekle</value></data>
   <data name="Discover_AddToLibrary" xml:space="preserve"><value>Kütüphaneye ekle</value></data>
-  <data name="Discover_SelectStatus" xml:space="preserve"><value>Durum seçin:</value></data>
+  <data name="Discover_SelectStatus" xml:space="preserve"><value>Durum seç:</value></data>
 
-  <data name="Library_SearchAnime" xml:space="preserve"><value>Anime ara...</value></data>
-  <data name="Library_SearchManga" xml:space="preserve"><value>Manga ara...</value></data>
-  <data name="Library_EmptyTitle" xml:space="preserve"><value>Kütüphaneniz boş</value></data>
-  <data name="Library_EmptyMessage" xml:space="preserve"><value>İçerik bulup eklemek için Keşfet'e gidin.</value></data>
+  <data name="Library_SearchAnime" xml:space="preserve"><value>Anime ara…</value></data>
+  <data name="Library_SearchManga" xml:space="preserve"><value>Manga ara…</value></data>
+  <data name="Library_EmptyTitle" xml:space="preserve"><value>Kütüphanen boş</value></data>
+  <data name="Library_EmptyMessage" xml:space="preserve"><value>Anime ve manga aramak için Ekle sekmesine geç.</value></data>
   <data name="Library_NoResultsTitle" xml:space="preserve"><value>Sonuç yok</value></data>
-  <data name="Library_NoResultsMessage" xml:space="preserve"><value>Farklı bir filtre veya arama deneyin.</value></data>
+  <data name="Library_NoResultsMessage" xml:space="preserve"><value>Farklı bir filtre veya arama dene.</value></data>
   <data name="Library_NoTitle" xml:space="preserve"><value>(başlık yok)</value></data>
 
   <data name="Detail_EpisodesSuffix" xml:space="preserve"><value> bölüm</value></data>
-  <data name="Detail_SeriesNotes" xml:space="preserve"><value>Seri Notları</value></data>
-  <data name="Detail_NotesPlaceholder" xml:space="preserve"><value>Bu seri hakkında not yazın...</value></data>
+  <data name="Detail_SeriesNotes" xml:space="preserve"><value>Seri notları</value></data>
+  <data name="Detail_NotesPlaceholder" xml:space="preserve"><value>Bu seri hakkında not yaz…</value></data>
   <data name="Detail_Episodes" xml:space="preserve"><value>Bölümler</value></data>
   <data name="Detail_Note" xml:space="preserve"><value>Not</value></data>
-  <data name="Detail_MarkUpToHere" xml:space="preserve"><value>Buraya kadar seç</value></data>
+  <data name="Detail_MarkUpToHere" xml:space="preserve"><value>Buraya kadar işaretle</value></data>
   <data name="Detail_ClearLaterTitle" xml:space="preserve"><value>Sonraki işaretler kaldırılsın mı?</value></data>
   <data name="Detail_ClearLaterContent" xml:space="preserve"><value>{0}. bölümden sonra izlenmiş {1} bölüm var. Devam edersen bu bölümlerin işareti ve izlenme tarihleri silinir.</value></data>
   <data name="Detail_ClearLaterContentManga" xml:space="preserve"><value>{0}. bölümden sonra okunmuş {1} bölüm var. Devam edersen bu bölümlerin işareti ve okunma tarihleri silinir.</value></data>
@@ -166,24 +166,24 @@
   <data name="Status_Favorites" xml:space="preserve"><value>Favoriler</value></data>
   <data name="Status_Ratings" xml:space="preserve"><value>Puanlarım</value></data>
 
-  <data name="Nav_Dashboard" xml:space="preserve"><value>Ana Sayfa</value></data>
+  <data name="Nav_Dashboard" xml:space="preserve"><value>Ana sayfa</value></data>
 
-  <data name="Dashboard_Title" xml:space="preserve"><value>Ana Sayfa</value></data>
-  <data name="Dashboard_ContinueWatching" xml:space="preserve"><value>İzlemeye Devam</value></data>
-  <data name="Dashboard_ContinueReading" xml:space="preserve"><value>Okumaya Devam</value></data>
-  <data name="Dashboard_ThisSeason" xml:space="preserve"><value>Bu Sezon</value></data>
-  <data name="Dashboard_LibrarySummary" xml:space="preserve"><value>Kütüphane Özeti</value></data>
+  <data name="Dashboard_Title" xml:space="preserve"><value>Ana sayfa</value></data>
+  <data name="Dashboard_ContinueWatching" xml:space="preserve"><value>İzlemeye devam</value></data>
+  <data name="Dashboard_ContinueReading" xml:space="preserve"><value>Okumaya devam</value></data>
+  <data name="Dashboard_ThisSeason" xml:space="preserve"><value>Bu sezon</value></data>
+  <data name="Dashboard_LibrarySummary" xml:space="preserve"><value>Kütüphane özeti</value></data>
   <data name="Dashboard_TotalAnime" xml:space="preserve"><value>Anime</value></data>
   <data name="Dashboard_TotalManga" xml:space="preserve"><value>Manga</value></data>
   <data name="Dashboard_Watching" xml:space="preserve"><value>İzleniyor</value></data>
   <data name="Dashboard_Completed" xml:space="preserve"><value>Tamamlandı</value></data>
-  <data name="Dashboard_EmptyTitle" xml:space="preserve"><value>Kütüphaneniz boş</value></data>
-  <data name="Dashboard_EmptyMessage" xml:space="preserve"><value>Başlamak için anime ve manga ekleyin.</value></data>
-  <data name="Dashboard_GoToDiscover" xml:space="preserve"><value>İçerik Ekle</value></data>
+  <data name="Dashboard_EmptyTitle" xml:space="preserve"><value>Kütüphanen boş</value></data>
+  <data name="Dashboard_EmptyMessage" xml:space="preserve"><value>Başlamak için anime ve manga ekle.</value></data>
+  <data name="Dashboard_GoToDiscover" xml:space="preserve"><value>İçerik ekle</value></data>
   <data name="Dashboard_ErrorTitle" xml:space="preserve"><value>Sezon animeleri yüklenemedi</value></data>
-  <data name="Dashboard_ErrorRetry" xml:space="preserve"><value>Tekrar Dene</value></data>
+  <data name="Dashboard_ErrorRetry" xml:space="preserve"><value>Tekrar dene</value></data>
 
-  <data name="Detail_Type" xml:space="preserve"><value>Tür</value></data>
+  <data name="Detail_Type" xml:space="preserve"><value>Format</value></data>
   <data name="Detail_Season" xml:space="preserve"><value>Sezon</value></data>
   <data name="Detail_Status" xml:space="preserve"><value>Durum</value></data>
   <data name="Detail_Volumes" xml:space="preserve"><value>Cilt</value></data>
@@ -204,30 +204,30 @@
   <data name="Season_Spring" xml:space="preserve"><value>İlkbahar</value></data>
   <data name="Season_Summer" xml:space="preserve"><value>Yaz</value></data>
   <data name="Season_Fall" xml:space="preserve"><value>Sonbahar</value></data>
-  <data name="MediaStatus_FinishedAiring" xml:space="preserve"><value>Tamamlandı</value></data>
+  <data name="MediaStatus_FinishedAiring" xml:space="preserve"><value>Yayını bitti</value></data>
   <data name="MediaStatus_CurrentlyAiring" xml:space="preserve"><value>Yayında</value></data>
   <data name="MediaStatus_NotYetAired" xml:space="preserve"><value>Henüz başlamadı</value></data>
   <data name="MediaStatus_Publishing" xml:space="preserve"><value>Devam ediyor</value></data>
-  <data name="MediaStatus_Finished" xml:space="preserve"><value>Tamamlandı</value></data>
+  <data name="MediaStatus_Finished" xml:space="preserve"><value>Yayını bitti</value></data>
   <data name="MediaStatus_OnHiatus" xml:space="preserve"><value>Ara verildi</value></data>
   <data name="MediaStatus_Discontinued" xml:space="preserve"><value>Yarıda bırakıldı</value></data>
   <data name="MediaStatus_NotYetPublished" xml:space="preserve"><value>Henüz yayınlanmadı</value></data>
-  <data name="Detail_RefreshData" xml:space="preserve"><value>Veriyi Yenile</value></data>
+  <data name="Detail_RefreshData" xml:space="preserve"><value>Veriyi yenile</value></data>
   <data name="Detail_Delete" xml:space="preserve"><value>Sil</value></data>
   <data name="Detail_MalScore" xml:space="preserve"><value>MAL</value></data>
   <data name="Detail_MyRating" xml:space="preserve"><value>Puanım</value></data>
-  <data name="Detail_DeleteTitle" xml:space="preserve"><value>Çöp kutusuna at?</value></data>
-  <data name="Detail_DeleteContent" xml:space="preserve"><value>Bu içerik çöp kutusuna taşınacak. Ayarlar'dan 30 gün içinde geri alabilirsiniz.</value></data>
-  <data name="Detail_DeleteConfirm" xml:space="preserve"><value>Çöp Kutusuna At</value></data>
+  <data name="Detail_DeleteTitle" xml:space="preserve"><value>Çöp kutusuna atılsın mı?</value></data>
+  <data name="Detail_DeleteContent" xml:space="preserve"><value>Bu içerik çöp kutusuna taşınacak. Ayarlar'dan 30 gün içinde geri alabilirsin.</value></data>
+  <data name="Detail_DeleteConfirm" xml:space="preserve"><value>Çöp kutusuna at</value></data>
 
   <data name="Discover_AnimeTab" xml:space="preserve"><value>Anime</value></data>
   <data name="Discover_MangaTab" xml:space="preserve"><value>Manga</value></data>
   <data name="Discover_SearchAnime" xml:space="preserve"><value>Anime ara…</value></data>
   <data name="Discover_SearchMangaPlaceholder" xml:space="preserve"><value>Manga ara…</value></data>
   <data name="Discover_NoResultsTitle" xml:space="preserve"><value>Sonuç bulunamadı</value></data>
-  <data name="Discover_NoResultsMessage" xml:space="preserve"><value>Farklı bir arama terimi deneyin.</value></data>
+  <data name="Discover_NoResultsMessage" xml:space="preserve"><value>Farklı bir arama terimi dene.</value></data>
   <data name="Discover_ErrorTitle" xml:space="preserve"><value>İçerik yüklenemedi</value></data>
-  <data name="Discover_ErrorRetry" xml:space="preserve"><value>Tekrar Dene</value></data>
+  <data name="Discover_ErrorRetry" xml:space="preserve"><value>Tekrar dene</value></data>
   <data name="Discover_PreviousPage" xml:space="preserve"><value>Önceki</value></data>
   <data name="Discover_NextPage" xml:space="preserve"><value>Sonraki</value></data>
   <data name="Discover_PageLabel" xml:space="preserve"><value>Sayfa {0}</value></data>
@@ -264,15 +264,15 @@
   <data name="Library_SortProgress" xml:space="preserve"><value>İlerleme</value></data>
 
   <data name="Settings_About" xml:space="preserve"><value>Hakkında</value></data>
-  <data name="Settings_DataSource" xml:space="preserve"><value>Veri Kaynağı</value></data>
-  <data name="Settings_StartupPage" xml:space="preserve"><value>Başlangıç Sayfası</value></data>
-  <data name="Settings_Export" xml:space="preserve"><value>Dışa Aktar</value></data>
-  <data name="Settings_ExportDesc" xml:space="preserve"><value>Kütüphanenizin yedeğini kaydedin</value></data>
-  <data name="Settings_Import" xml:space="preserve"><value>İçe Al</value></data>
+  <data name="Settings_DataSource" xml:space="preserve"><value>Veri kaynağı</value></data>
+  <data name="Settings_StartupPage" xml:space="preserve"><value>Başlangıç sayfası</value></data>
+  <data name="Settings_Export" xml:space="preserve"><value>Dışa aktar</value></data>
+  <data name="Settings_ExportDesc" xml:space="preserve"><value>Kütüphanenin yedeğini kaydet</value></data>
+  <data name="Settings_Import" xml:space="preserve"><value>İçe aktar</value></data>
   <data name="Settings_ImportDesc" xml:space="preserve"><value>Yedek dosyadan geri yükle (yeniden başlatma gerekir)</value></data>
-  <data name="Settings_Trash" xml:space="preserve"><value>Çöp Kutusu</value></data>
+  <data name="Settings_Trash" xml:space="preserve"><value>Çöp kutusu</value></data>
   <data name="Settings_TrashEmpty" xml:space="preserve"><value>Çöp kutusu boş</value></data>
-  <data name="Settings_EmptyTrash" xml:space="preserve"><value>Çöp Kutusunu Boşalt</value></data>
+  <data name="Settings_EmptyTrash" xml:space="preserve"><value>Çöp kutusunu boşalt</value></data>
   <data name="Settings_TrashDaysLeft" xml:space="preserve"><value>{0} gün kaldı</value></data>
   <data name="Settings_EmptyTrashTitle" xml:space="preserve"><value>Çöp kutusu boşaltılsın mı?</value></data>
   <data name="Settings_EmptyTrashContent" xml:space="preserve"><value>Çöp kutusundaki tüm içerikler kalıcı olarak silinecek. Bu işlem geri alınamaz.</value></data>
@@ -288,44 +288,44 @@
   <data name="Settings_ImportSummarySkipped" xml:space="preserve"><value>{0} öğe atlandı (zaten kütüphanede ya da geçersiz).</value></data>
   <data name="Settings_ImportSummaryCoversFailed" xml:space="preserve"><value>{0} kapak indirilemedi. Öğenin sayfasındaki "{1}" ile daha sonra tekrar deneyebilirsin.</value></data>
   <data name="Settings_ExportSuccessTitle" xml:space="preserve"><value>Yedek oluşturuldu</value></data>
-  <data name="Settings_ExportSuccessContent" xml:space="preserve"><value>Kütüphaneniz başarıyla dışa aktarıldı.</value></data>
+  <data name="Settings_ExportSuccessContent" xml:space="preserve"><value>Kütüphanen başarıyla dışa aktarıldı.</value></data>
   <data name="Settings_ExportErrorTitle" xml:space="preserve"><value>Dışa aktarma başarısız</value></data>
   <data name="Settings_ImportErrorTitle" xml:space="preserve"><value>İçe aktarma başarısız</value></data>
   <data name="Settings_ImportModeTitle" xml:space="preserve"><value>Yedek nasıl içe aktarılsın?</value></data>
-  <data name="Settings_ImportModeContent" xml:space="preserve"><value>Birleştir, yedekteki öğeleri mevcut kütüphanenize ekler; zaten sahip olduklarınızı atlar. Değiştir, mevcut kütüphanenizi siler ve her şeyi yedekten geri yükler.</value></data>
+  <data name="Settings_ImportModeContent" xml:space="preserve"><value>Birleştir, yedekteki öğeleri mevcut kütüphanene ekler; zaten sahip olduklarını atlar. Değiştir, mevcut kütüphaneni siler ve her şeyi yedekten geri yükler.</value></data>
   <data name="Settings_ImportModeMerge" xml:space="preserve"><value>Birleştir</value></data>
   <data name="Settings_ImportModeOverwrite" xml:space="preserve"><value>Değiştir</value></data>
   <data name="Settings_Appearance" xml:space="preserve"><value>Görünüm</value></data>
   <data name="Settings_ThemeLight" xml:space="preserve"><value>Açık</value></data>
   <data name="Settings_ThemeDark" xml:space="preserve"><value>Koyu</value></data>
   <data name="Settings_ThemeSystem" xml:space="preserve"><value>Sistem</value></data>
-  <data name="Settings_DataBackup" xml:space="preserve"><value>Veri &amp; Yedekleme</value></data>
+  <data name="Settings_DataBackup" xml:space="preserve"><value>Veri &amp; yedekleme</value></data>
   <data name="Settings_ExportAction" xml:space="preserve"><value>Yedekle</value></data>
-  <data name="Settings_ImportAction" xml:space="preserve"><value>Dosya Seç</value></data>
-  <data name="Settings_GitHub" xml:space="preserve"><value>GitHub'da Proje</value></data>
-  <data name="Settings_DangerZone" xml:space="preserve"><value>Tehlikeli Alan</value></data>
-  <data name="Settings_DeleteAllData" xml:space="preserve"><value>Tüm Veriyi Sil</value></data>
-  <data name="Settings_DeleteAllDataDesc" xml:space="preserve"><value>Kütüphanenizi, tüm ilerlemenizi, notlarınızı, kapak resimlerini ve önbellek verilerini kalıcı olarak siler. Bu işlem geri alınamaz.</value></data>
+  <data name="Settings_ImportAction" xml:space="preserve"><value>Dosya seç</value></data>
+  <data name="Settings_GitHub" xml:space="preserve"><value>GitHub'da proje</value></data>
+  <data name="Settings_DangerZone" xml:space="preserve"><value>Tehlikeli alan</value></data>
+  <data name="Settings_DeleteAllData" xml:space="preserve"><value>Tüm veriyi sil</value></data>
+  <data name="Settings_DeleteAllDataDesc" xml:space="preserve"><value>Kütüphaneni, tüm ilerlemeni, notlarını, kapak resimlerini ve önbellek verilerini kalıcı olarak siler. Bu işlem geri alınamaz.</value></data>
   <data name="Settings_DeleteAllDataTitle" xml:space="preserve"><value>Tüm veri silinsin mi?</value></data>
-  <data name="Settings_DeleteAllDataInstruction" xml:space="preserve"><value>Bu işlem geri alınamaz. Onaylamak için aşağıdaki kelimeyi yazın:</value></data>
-  <data name="Settings_DeleteAllDataPlaceholder" xml:space="preserve"><value>Kelimeyi buraya yazın…</value></data>
-  <data name="Settings_DeleteAllDataConfirm" xml:space="preserve"><value>Her Şeyi Sil</value></data>
+  <data name="Settings_DeleteAllDataInstruction" xml:space="preserve"><value>Bu işlem geri alınamaz. Onaylamak için aşağıdaki kelimeyi yaz:</value></data>
+  <data name="Settings_DeleteAllDataPlaceholder" xml:space="preserve"><value>Kelimeyi buraya yaz…</value></data>
+  <data name="Settings_DeleteAllDataConfirm" xml:space="preserve"><value>Her şeyi sil</value></data>
   <data name="Settings_DeleteAllDataSuccessTitle" xml:space="preserve"><value>Tamamlandı</value></data>
   <data name="Settings_DeleteAllDataSuccessContent" xml:space="preserve"><value>Tüm veriler silindi.</value></data>
   <data name="Settings_DeleteAllDataFailedTitle" xml:space="preserve"><value>Silme tamamlanamadı</value></data>
   <data name="Settings_DeleteAllDataFailedContent" xml:space="preserve"><value>Verilerin hepsi silinemedi, bir kısmı hâlâ duruyor olabilir. Lütfen tekrar dene. Ayrıntılar log dosyasında.</value></data>
 
-  <data name="Settings_Font" xml:space="preserve"><value>Yazı Tipi</value></data>
+  <data name="Settings_Font" xml:space="preserve"><value>Yazı tipi</value></data>
 
-  <data name="Common_Restore" xml:space="preserve"><value>Geri Al</value></data>
+  <data name="Common_Restore" xml:space="preserve"><value>Geri al</value></data>
 
   <data name="Detail_FavoriteTooltip" xml:space="preserve"><value>Favori</value></data>
 
-  <data name="App_UnexpectedErrorTitle" xml:space="preserve"><value>Beklenmeyen Hata</value></data>
+  <data name="App_UnexpectedErrorTitle" xml:space="preserve"><value>Beklenmeyen hata</value></data>
   <data name="App_UnexpectedError" xml:space="preserve"><value>Beklenmeyen bir hata oluştu. Ayrıntılar log dosyasına yazıldı.</value></data>
   <data name="App_StartupFailed" xml:space="preserve"><value>AniMan başlatılamadı. Ayrıntılar log dosyasına yazıldı.</value></data>
-  <data name="MediaStatus_Cancelled" xml:space="preserve"><value>İptal Edildi</value></data>
-  <data name="StartupPage_Dashboard" xml:space="preserve"><value>Ana Sayfa</value></data>
+  <data name="MediaStatus_Cancelled" xml:space="preserve"><value>İptal edildi</value></data>
+  <data name="StartupPage_Dashboard" xml:space="preserve"><value>Ana sayfa</value></data>
   <data name="StartupPage_Anime" xml:space="preserve"><value>Anime</value></data>
   <data name="StartupPage_Manga" xml:space="preserve"><value>Manga</value></data>
   <data name="StartupPage_Discover" xml:space="preserve"><value>Ekle</value></data>
@@ -355,7 +355,7 @@
   <data name="Notify_RefreshFailed" xml:space="preserve"><value>Veriler yenilenemedi</value></data>
   <data name="Settings_LastBackup" xml:space="preserve"><value>Son yedek: {0}</value></data>
   <data name="Settings_LastBackupNever" xml:space="preserve"><value>Henüz yedek alınmadı</value></data>
-  <data name="Common_Retry" xml:space="preserve"><value>Tekrar Dene</value></data>
+  <data name="Common_Retry" xml:space="preserve"><value>Tekrar dene</value></data>
   <data name="Settings_ImportReplaceConfirmTitle" xml:space="preserve"><value>Kütüphanen tamamen değiştirilsin mi?</value></data>
   <data name="Settings_ImportReplaceConfirmContent" xml:space="preserve"><value>Kütüphanendeki {0} serinin tamamı, ilerlemeleri ve notlarıyla birlikte silinecek; yerine yedektekiler gelecek. Bu işlem geri alınamaz.</value></data>
   <data name="Settings_ImportReplaceConfirmButton" xml:space="preserve"><value>Evet, değiştir</value></data>

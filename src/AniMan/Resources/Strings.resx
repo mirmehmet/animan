@@ -131,7 +131,7 @@
   <data name="Library_SearchAnime" xml:space="preserve"><value>Search anime...</value></data>
   <data name="Library_SearchManga" xml:space="preserve"><value>Search manga...</value></data>
   <data name="Library_EmptyTitle" xml:space="preserve"><value>Your library is empty</value></data>
-  <data name="Library_EmptyMessage" xml:space="preserve"><value>Head to Discover to find titles and add them here.</value></data>
+  <data name="Library_EmptyMessage" xml:space="preserve"><value>Head to Add to find titles.</value></data>
   <data name="Library_NoResultsTitle" xml:space="preserve"><value>No matches</value></data>
   <data name="Library_NoResultsMessage" xml:space="preserve"><value>Try a different filter or search term.</value></data>
   <data name="Library_NoTitle" xml:space="preserve"><value>(no title)</value></data>
@@ -141,7 +141,7 @@
   <data name="Detail_NotesPlaceholder" xml:space="preserve"><value>Write notes about this series...</value></data>
   <data name="Detail_Episodes" xml:space="preserve"><value>Episodes</value></data>
   <data name="Detail_Note" xml:space="preserve"><value>Note</value></data>
-  <data name="Detail_MarkUpToHere" xml:space="preserve"><value>Select up to here</value></data>
+  <data name="Detail_MarkUpToHere" xml:space="preserve"><value>Mark up to here</value></data>
   <data name="Detail_ClearLaterTitle" xml:space="preserve"><value>Clear later marks?</value></data>
   <data name="Detail_ClearLaterContent" xml:space="preserve"><value>{1} episodes after episode {0} are marked as watched. Continuing removes those marks and their watch dates.</value></data>
   <data name="Detail_ClearLaterContentManga" xml:space="preserve"><value>{1} chapters after chapter {0} are marked as read. Continuing removes those marks and their read dates.</value></data>
