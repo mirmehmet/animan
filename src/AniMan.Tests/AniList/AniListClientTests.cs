@@ -183,6 +183,29 @@ public class AniListClientTests : IDisposable
         result.Kind.Should().Be(ErrorKind.ServiceUnavailable);
     }
 
+    [Fact]
+    public async Task OversizedAnswer_ReturnsFailure_AndIsNotReportedAsOffline()
+    {
+        var body = new string('x', 4096);
+        var handler = new DelegatingMockHandler((req, ct) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+            }));
+
+        using var http = new HttpClient(handler)
+        {
+            BaseAddress = new Uri("https://graphql.anilist.co"),
+            MaxResponseContentBufferSize = 1024
+        };
+        var client = new AniListClient(http, _limiter, NullLogger<AniListClient>.Instance);
+
+        var result = await client.SearchAnimeAsync("bebop");
+
+        result.IsSuccess.Should().BeFalse();
+        result.Kind.Should().NotBe(ErrorKind.NoConnection, "the server did answer, just too much");
+    }
+
     public void Dispose() => _limiter.Dispose();
 }
 

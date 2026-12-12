@@ -146,6 +146,10 @@
   <data name="Detail_ClearLaterContent" xml:space="preserve"><value>{0}. bölümden sonra izlenmiş {1} bölüm var. Devam edersen bu bölümlerin işareti ve izlenme tarihleri silinir.</value></data>
   <data name="Detail_ClearLaterContentManga" xml:space="preserve"><value>{0}. bölümden sonra okunmuş {1} bölüm var. Devam edersen bu bölümlerin işareti ve okunma tarihleri silinir.</value></data>
   <data name="Detail_ClearLaterConfirm" xml:space="preserve"><value>İşaretleri kaldır</value></data>
+  <data name="Detail_UnknownLinkTitle" xml:space="preserve"><value>Bu link açılsın mı?</value></data>
+  <data name="Detail_UnknownLinkContent" xml:space="preserve"><value>"{0}" linki {1} adresine gidiyor. Bu site AniMan'in tanıdığı yayın platformlarından biri değil. Yalnızca siteye güveniyorsan aç.</value></data>
+  <data name="Detail_UnknownLinkConfirm" xml:space="preserve"><value>Aç</value></data>
+  <data name="Detail_LinkViaJustWatch" xml:space="preserve"><value>{0} (JustWatch üzerinden)</value></data>
   <data name="Detail_ChapterJumpLabel" xml:space="preserve"><value>Şu bölüme kadar okudum:</value></data>
   <data name="Detail_ChapterJumpPlaceholder" xml:space="preserve"><value>Bölüm no</value></data>
   <data name="Detail_ChapterJumpButton" xml:space="preserve"><value>İşaretle</value></data>

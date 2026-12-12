@@ -67,6 +67,28 @@ public class CoverStoreTests : IDisposable
         _handler.Calls.Should().Be(0, "SSRF/UNC targets must be blocked before issuing an HTTP request");
     }
 
+    [Theory]
+    [InlineData("https://tracker.example/pixel.jpg")]
+    [InlineData("https://cdn.myanimelist.net.evil.example/cover.jpg")]
+    [InlineData("https://evilanilist.co/cover.jpg")]
+    public async Task DownloadAsync_HostOutsideTheCoverCdns_IsRejectedWithoutRequest(string untrustedUrl)
+    {
+        var result = await _store.DownloadAsync(1, MediaType.Anime, untrustedUrl);
+
+        result.Should().BeNull();
+        _handler.Calls.Should().Be(0, "a data source must not be able to make AniMan contact a host of its choosing");
+    }
+
+    [Fact]
+    public async Task DownloadAsync_AniListCdnUrl_IsDownloaded()
+    {
+        var result = await _store.DownloadAsync(5, MediaType.Anime,
+            "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx5.jpg");
+
+        result.Should().Be(_store.GetLocalPath(5, MediaType.Anime));
+        _handler.Calls.Should().Be(1);
+    }
+
     [Fact]
     public async Task DownloadAsync_RelativeUrl_IsRejectedWithoutRequest()
     {
@@ -79,7 +101,7 @@ public class CoverStoreTests : IDisposable
     [Fact]
     public async Task DownloadAsync_HttpsUrl_DownloadsToCanonicalPath()
     {
-        var result = await _store.DownloadAsync(42, MediaType.Manga, "https://example.com/cover.jpg");
+        var result = await _store.DownloadAsync(42, MediaType.Manga, "https://cdn.myanimelist.net/images/anime/1/cover.jpg");
 
         result.Should().Be(_store.GetLocalPath(42, MediaType.Manga));
         _handler.Calls.Should().Be(1);
@@ -92,7 +114,7 @@ public class CoverStoreTests : IDisposable
     {
         _handler.Payload = [];
 
-        var result = await _store.DownloadAsync(42, MediaType.Anime, "https://example.com/empty.jpg");
+        var result = await _store.DownloadAsync(42, MediaType.Anime, "https://cdn.myanimelist.net/images/anime/1/empty.jpg");
 
         result.Should().BeNull();
         File.Exists(_store.GetLocalPath(42, MediaType.Anime)).Should().BeFalse();
@@ -105,7 +127,7 @@ public class CoverStoreTests : IDisposable
         // e.g. a CDN error page served with 200 OK
         _handler.Payload = "<html><body>Rate limited</body></html>"u8.ToArray();
 
-        var result = await _store.DownloadAsync(42, MediaType.Anime, "https://example.com/cover.jpg");
+        var result = await _store.DownloadAsync(42, MediaType.Anime, "https://cdn.myanimelist.net/images/anime/1/cover.jpg");
 
         result.Should().BeNull();
         File.Exists(_store.GetLocalPath(42, MediaType.Anime)).Should().BeFalse(
@@ -133,7 +155,7 @@ public class CoverStoreTests : IDisposable
         var canonical = _store.GetLocalPath(77, MediaType.Anime);
         await File.WriteAllBytesAsync(canonical, []);
 
-        var result = await _store.EnsureAsync(77, MediaType.Anime, "https://example.com/cover.jpg");
+        var result = await _store.EnsureAsync(77, MediaType.Anime, "https://cdn.myanimelist.net/images/anime/1/cover.jpg");
 
         result.Should().Be(canonical);
         _handler.Calls.Should().Be(1);
@@ -178,7 +200,7 @@ public class CoverStoreTests : IDisposable
         Jpeg.CopyTo(oversized, 0); // a valid signature: only the size is wrong
         _handler.Payload = oversized;
 
-        var result = await _store.DownloadAsync(7, MediaType.Anime, "https://example.com/huge.jpg");
+        var result = await _store.DownloadAsync(7, MediaType.Anime, "https://cdn.myanimelist.net/images/anime/1/huge.jpg");
 
         result.Should().BeNull();
         (await File.ReadAllBytesAsync(path)).Should().Equal(OldCover);
@@ -192,7 +214,7 @@ public class CoverStoreTests : IDisposable
         Jpeg.CopyTo(atLimit, 0);
         _handler.Payload = atLimit;
 
-        (await _store.DownloadAsync(8, MediaType.Anime, "https://example.com/big.jpg")).Should().NotBeNull();
+        (await _store.DownloadAsync(8, MediaType.Anime, "https://cdn.myanimelist.net/images/anime/1/big.jpg")).Should().NotBeNull();
     }
 
     [Fact]
@@ -201,7 +223,7 @@ public class CoverStoreTests : IDisposable
         var path = WriteExistingCover(9);
         var offline = new CoverStore(new TestDoubles.StubHttpHandler().Factory(), _paths, NullLogger<CoverStore>.Instance);
 
-        var result = await offline.DownloadAsync(9, MediaType.Anime, "https://example.com/cover.jpg");
+        var result = await offline.DownloadAsync(9, MediaType.Anime, "https://cdn.myanimelist.net/images/anime/1/cover.jpg");
 
         result.Should().BeNull();
         (await File.ReadAllBytesAsync(path)).Should().Equal(OldCover);
@@ -217,7 +239,7 @@ public class CoverStoreTests : IDisposable
             Mock.Of<IHttpClientFactory>(f => f.CreateClient("covers") == new HttpClient(hanging)),
             _paths, NullLogger<CoverStore>.Instance);
 
-        var download = store.DownloadAsync(10, MediaType.Anime, "https://example.com/slow.jpg", cts.Token);
+        var download = store.DownloadAsync(10, MediaType.Anime, "https://cdn.myanimelist.net/images/anime/1/slow.jpg", cts.Token);
         await hanging.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await cts.CancelAsync();
 

@@ -28,7 +28,7 @@ public static class CoverImageLoader
 
     /// <summary>
     /// Downloads and decodes a cover that is not on disk (Dashboard season cards, Discover,
-    /// detail preview). Only safe external http(s) URLs are fetched, through the guarded
+    /// detail preview). Only MyAnimeList/AniList cover CDN URLs are fetched, through the guarded
     /// "covers" client; an already decoded bitmap is reused. Returns <c>null</c> when there is
     /// no usable cover — offline, a bad URL, an empty or oversized body — and logs that at
     /// debug level only, since offline every card on a page would log it.
@@ -37,7 +37,9 @@ public static class CoverImageLoader
     public static async Task<BitmapImage?> FromUrlAsync(
         IHttpClientFactory httpClientFactory, string? url, int decodePixelWidth, CancellationToken ct = default)
     {
-        if (!HttpUrlGuard.IsAllowedWebUrl(url, out var uri) || !HttpUrlGuard.IsSafeExternalHost(uri))
+        // Only the MyAnimeList and AniList cover CDNs: a cover request shows the user's IP address
+        // to the host, so the data source must not be able to choose it.
+        if (!HttpUrlGuard.IsTrustedCoverUrl(url) || !HttpUrlGuard.IsAllowedWebUrl(url, out var uri))
             return null;
 
         var cacheKey = uri.AbsoluteUri;

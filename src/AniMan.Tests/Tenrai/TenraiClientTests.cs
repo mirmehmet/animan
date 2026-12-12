@@ -346,6 +346,37 @@ public class TenraiClientTests : IDisposable
         calls.Should().Be(2, "a refused connection can be a server blip, so it keeps its one retry");
     }
 
+    [Fact]
+    public async Task OversizedAnswer_FailsAtOnce_WithoutRetry_AndIsNotReportedAsOffline()
+    {
+        var calls = 0;
+        var body = new string('x', 4096);
+        using var http = new HttpClient(new DelegatingMockHandler((req, ct) =>
+        {
+            calls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+            });
+        }))
+        {
+            BaseAddress = new Uri("https://api.tenrai.org/v1/"),
+            MaxResponseContentBufferSize = 1024
+        };
+        var time = new FakeTimeProvider();
+        using var limiter = new TenraiRateLimiter(NullLogger<TenraiRateLimiter>.Instance, time);
+        var client = new TenraiClient(http, limiter, NullLogger<TenraiClient>.Instance, time);
+
+        // No virtual time is advanced: a retry would wait on the back-off and never finish.
+        var task = client.SearchAnimeAsync("bebop");
+        (await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(5)))).Should().Be(task);
+
+        var result = await task;
+        result.IsSuccess.Should().BeFalse();
+        result.Kind.Should().NotBe(ErrorKind.NoConnection, "the server did answer, just too much");
+        calls.Should().Be(1, "an answer over the size limit would be just as big again");
+    }
+
     public void Dispose() => _limiter.Dispose();
 }
 

@@ -18,6 +18,13 @@ public static class ServiceCollectionExtensions
 {
     private const long MaxCoverResponseBytes = 10L * 1024 * 1024; // 10 MB
 
+    /// <summary>
+    /// Largest answer the Tenrai and AniList clients read into memory. Their biggest real pages
+    /// are a few hundred KB; past this a broken or hostile source fails the call (and the
+    /// fallback answers) instead of filling the app's memory.
+    /// </summary>
+    internal const long MaxApiResponseBytes = 16L * 1024 * 1024; // 16 MB
+
     /// <param name="paths">Where the databases and covers are; the caller creates the folders.</param>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, StoragePaths paths)
     {
@@ -54,6 +61,7 @@ public static class ServiceCollectionExtensions
             client.BaseAddress = new Uri("https://api.tenrai.org/v1/");
             client.DefaultRequestHeaders.Add("Accept", "application/json");
             client.Timeout = TimeSpan.FromSeconds(30);
+            client.MaxResponseContentBufferSize = MaxApiResponseBytes;
         }).UseLongLivedHandler();
 
         services.AddSingleton<AniListRateLimiter>();
@@ -62,6 +70,7 @@ public static class ServiceCollectionExtensions
             client.BaseAddress = new Uri("https://graphql.anilist.co");
             client.DefaultRequestHeaders.Add("Accept", "application/json");
             client.Timeout = TimeSpan.FromSeconds(30);
+            client.MaxResponseContentBufferSize = MaxApiResponseBytes;
         }).UseLongLivedHandler();
 
         // Only the fallback pair is injectable: the concrete clients are registered above

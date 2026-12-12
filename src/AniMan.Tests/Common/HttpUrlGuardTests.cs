@@ -132,5 +132,49 @@ public class HttpUrlGuardTests
     {
         HttpUrlGuard.IsLaunchableWebUrl(url, allowLocalNetwork, out _).Should().Be(expected);
     }
+
+    [Theory]
+    [InlineData("https://www.crunchyroll.com/watch/GE00324920ARSA", true)]
+    [InlineData("https://click.justwatch.com/a?cx=abc&r=https%3A%2F%2Fwww.netflix.com", true)]
+    [InlineData("https://watch.amazon.co.jp/detail?gti=1", true)]
+    [InlineData("https://www.youtube.com/channel/UCGbshtvS9t-8CW11W7TooQg", true)]
+    [InlineData("https://ani.gamer.com.tw/", true)]
+    [InlineData("https://crunchyroll-login.example/watch", false)]
+    [InlineData("https://crunchyroll.com.evil.example/watch", false)]
+    [InlineData("https://evilnetflix.com/title/1", false)]
+    [InlineData("https://gamer.com.tw/", false)]
+    [InlineData("http://192.168.1.10:32400/web", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData(null, false)]
+    public void IsKnownStreamingUrl_MatchesOnlyKnownServicesAndTheirSubdomains(string? url, bool expected)
+    {
+        HttpUrlGuard.IsKnownStreamingUrl(url).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("https://www.crunchyroll.com/watch/1", "crunchyroll.com")]
+    [InlineData("https://Phish.Example/x", "phish.example")]
+    [InlineData("https://crunchyrоll.com/", "xn--crunchyrll-lvi.com")] // Cyrillic "о": shown as punycode, not as a look-alike
+    [InlineData("not a url", null)]
+    [InlineData(null, null)]
+    public void DisplayHost_ShowsTheRealHost(string? url, string? expected)
+    {
+        HttpUrlGuard.DisplayHost(url).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("https://click.justwatch.com/a?cx=eyJzY2hl&r=https%3A%2F%2Fwww.netflix.com%2Ftitle%2F1&uct_country=us",
+        "https://www.netflix.com/title/1")]
+    [InlineData("https://click.justwatch.com/a?r=https%3A%2F%2Fwww.hulu.com%2Fwatch%2Fx", "https://www.hulu.com/watch/x")]
+    [InlineData("https://click.justwatch.com/a?cx=eyJzY2hl&uct_country=us", null)]                    // no target
+    [InlineData("https://click.justwatch.com/a?r=javascript%3Aalert(1)", null)]                       // not a web URL
+    [InlineData("https://click.justwatch.com/a?ref=https%3A%2F%2Fwww.netflix.com", null)]             // "ref" is not "r"
+    [InlineData("https://justwatch.example/a?r=https%3A%2F%2Fwww.netflix.com", null)]                 // not JustWatch
+    [InlineData("https://www.netflix.com/title/1?r=https%3A%2F%2Fevil.example", null)]
+    [InlineData(null, null)]
+    public void JustWatchDestination_ReadsTheForwardTargetOfJustWatchLinksOnly(string? url, string? expected)
+    {
+        HttpUrlGuard.JustWatchDestination(url).Should().Be(expected);
+    }
 }
 

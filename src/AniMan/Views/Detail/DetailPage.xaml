@@ -123,6 +123,7 @@
                                     <Button Background="{Binding Background}" Foreground="White"
                                             Margin="0,0,6,4" Padding="10,5"
                                             Click="OnStreamingPlatformClicked"
+                                            ToolTip="{Binding ToolTipText}"
                                             BorderThickness="0">
                                         <Button.Style>
                                             <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">

@@ -369,6 +369,12 @@ public sealed class AniListClient(
             logger.LogWarning("AniList request timed out");
             return Result<T>.Failure("The AniList request timed out.", ErrorKind.Timeout);
         }
+        catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+        {
+            // Bigger than the client's MaxResponseContentBufferSize: not an offline machine.
+            logger.LogWarning(ex, "AniList answer exceeded the size limit");
+            return Result<T>.Failure("AniList sent an unexpectedly large answer.");
+        }
         catch (HttpRequestException ex) when (ex.StatusCode is null)
         {
             // No HTTP answer at all: offline, DNS failure, refused or reset connection.

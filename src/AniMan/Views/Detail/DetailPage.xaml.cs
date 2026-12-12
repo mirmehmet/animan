@@ -130,10 +130,37 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
     private void OnGoBackClicked(object sender, RoutedEventArgs e) =>
         _navigationService.GoBack();
 
-    private void OnStreamingPlatformClicked(object sender, RoutedEventArgs e)
+    private async void OnStreamingPlatformClicked(object sender, RoutedEventArgs e)
     {
         if (sender is not SWC.Button { DataContext: StreamingBadgeViewModel { Url: { } url } badge }) return;
+
+        if (badge.NeedsConfirmation && !await ConfirmUnknownStreamingLinkAsync(badge))
+            return;
+
         SafeBrowserLauncher.TryOpen(url, allowLocalNetwork: badge.IsUserLink);
+    }
+
+    /// <summary>
+    /// Shows the real host of a streaming link that does not go to a known service, so a badge
+    /// named after a platform cannot quietly open some other site.
+    /// </summary>
+    private async Task<bool> ConfirmUnknownStreamingLinkAsync(StreamingBadgeViewModel badge)
+    {
+        try
+        {
+            return await _dialogs.ConfirmAsync(
+                LocalizationManager.Get("Detail_UnknownLinkTitle"),
+                string.Format(LocalizationManager.Culture,
+                    LocalizationManager.Get("Detail_UnknownLinkContent"),
+                    badge.Name, badge.DisplayHost),
+                LocalizationManager.Get("Detail_UnknownLinkConfirm"));
+        }
+        catch (Exception ex)
+        {
+            // No answer means no: the link stays closed.
+            _logger.LogError(ex, "Streaming link confirmation failed");
+            return false;
+        }
     }
 
     private async void OnNoteEditRequested(object? sender, NoteEditEventArgs e)

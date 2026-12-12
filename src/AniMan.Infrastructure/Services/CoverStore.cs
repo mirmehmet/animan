@@ -35,12 +35,12 @@ public sealed class CoverStore(
     {
         if (url is null) return null;
 
-        // The URL can come from an imported backup file or upstream API — accept only
-        // safe external http/https hosts, never file://, localhost, or private LAN/metadata IPs.
-        if (!HttpUrlGuard.IsAllowedWebUrl(url, out var uri) ||
-            !HttpUrlGuard.IsSafeExternalHost(uri))
+        // The URL can come from an imported backup file or upstream API — accept only the
+        // MyAnimeList and AniList cover CDNs: never file://, localhost, private LAN/metadata IPs,
+        // or any other host a data source could use to log who is looking at which cover.
+        if (!HttpUrlGuard.IsTrustedCoverUrl(url) || !HttpUrlGuard.IsAllowedWebUrl(url, out var uri))
         {
-            logger.LogWarning("Rejected unsafe or unsupported cover URL for {MalId}", malId);
+            logger.LogWarning("Rejected unsafe or untrusted cover URL for {MalId}", malId);
             return null;
         }
 

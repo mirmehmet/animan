@@ -86,22 +86,97 @@ public static class HttpUrlGuard
     }
 
     /// <summary>
-    /// Hosts whose covers an imported backup may download. Every cover AniMan itself stores
-    /// comes from one of these CDNs, so anything else in a backup file was put there by hand.
+    /// The only hosts covers are ever downloaded from. Both sources (Tenrai serves MyAnimeList's
+    /// CDN, AniList its own) and every cover AniMan stores use one of these, so any other host
+    /// in an API answer or a backup file is refused: a cover request reveals the user's IP
+    /// address to whoever runs the host, and a data source must not be able to pick that host.
     /// </summary>
     private static readonly string[] TrustedCoverDomains = ["myanimelist.net", "anilist.co"];
+
+    /// <summary>
+    /// Streaming services (and the JustWatch link redirector MyAnimeList's streaming list goes
+    /// through) whose links open directly. A link to any other host is still allowed, but the
+    /// user is shown its real host first, so a badge named "Crunchyroll" cannot quietly lead
+    /// somewhere else.
+    /// </summary>
+    private static readonly string[] KnownStreamingDomains =
+    [
+        "justwatch.com",
+        "crunchyroll.com", "netflix.com", "hulu.com", "hidive.com", "funimation.com",
+        "disneyplus.com", "hotstar.com", "primevideo.com", "amazon.com", "amazon.co.jp",
+        "amazon.co.uk", "amazon.de", "apple.com", "play.google.com", "youtube.com",
+        "max.com", "hbomax.com", "bilibili.tv", "bilibili.com", "iq.com", "tubi.tv",
+        "retrocrush.tv", "viki.com", "viu.com", "unext.jp", "watcha.com", "catchplay.com",
+        "linetv.tw", "ani.gamer.com.tw", "mewatch.sg", "aniplustv.com", "laftel.net",
+        "animationdigitalnetwork.com", "animationdigitalnetwork.fr", "joyn.de", "joyn.at",
+        "oneplay.cz"
+    ];
 
     /// <summary>
     /// <c>true</c> when <paramref name="url"/> is a safe external URL on a known cover CDN
     /// (MyAnimeList or AniList, including their subdomains).
     /// </summary>
-    public static bool IsTrustedCoverUrl(string? url)
-    {
-        if (!IsAllowedWebUrl(url, out var uri) || !IsSafeExternalHost(uri))
-            return false;
+    public static bool IsTrustedCoverUrl(string? url) =>
+        IsAllowedWebUrl(url, out var uri) && IsSafeExternalHost(uri) && IsOnDomain(uri, TrustedCoverDomains);
 
-        var host = uri.DnsSafeHost.TrimEnd('.');
-        return TrustedCoverDomains.Any(domain =>
+    /// <summary>
+    /// <c>true</c> when <paramref name="url"/> is a safe external URL on a known streaming
+    /// service (or its subdomains). <c>false</c> does not mean the link is blocked, only that
+    /// the user should see where it goes before it opens.
+    /// </summary>
+    public static bool IsKnownStreamingUrl(string? url) =>
+        IsAllowedWebUrl(url, out var uri) && IsSafeExternalHost(uri) && IsOnDomain(uri, KnownStreamingDomains);
+
+    /// <summary>
+    /// The host as shown to the user ("www." trimmed), or <c>null</c> for an unusable URL.
+    /// Punycode stays punycode, so a look-alike international domain cannot pass as a familiar name.
+    /// </summary>
+    public static string? DisplayHost(string? url)
+    {
+        if (!IsAllowedWebUrl(url, out var uri))
+            return null;
+
+        var host = uri.IdnHost.TrimEnd('.');
+        return host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? host[4..] : host;
+    }
+
+    /// <summary>
+    /// The page a JustWatch click link (<c>click.justwatch.com/a?…&amp;r=…</c>) forwards to: its
+    /// URL-encoded <c>r</c> parameter, when that is a valid http(s) URL. <c>null</c> for any other
+    /// link, or a JustWatch link without a usable target. For display only: the browser still
+    /// opens the JustWatch link itself.
+    /// </summary>
+    public static string? JustWatchDestination(string? url)
+    {
+        if (!IsAllowedWebUrl(url, out var uri) || !IsOnDomain(uri, ["justwatch.com"]))
+            return null;
+
+        foreach (var pair in uri.Query.TrimStart('?').Split('&'))
+        {
+            var separator = pair.IndexOf('=');
+            if (separator <= 0 || !string.Equals(pair[..separator], "r", StringComparison.Ordinal))
+                continue;
+
+            string target;
+            try
+            {
+                target = Uri.UnescapeDataString(pair[(separator + 1)..].Replace('+', ' ')).Trim();
+            }
+            catch (UriFormatException)
+            {
+                return null;
+            }
+            return IsAllowedWebUrl(target, out _) ? target : null;
+        }
+
+        return null;
+    }
+
+    /// <summary>Exact domain or a subdomain of it; "evilmyanimelist.net" and "myanimelist.net.evil.com" do not match.</summary>
+    private static bool IsOnDomain(Uri uri, string[] domains)
+    {
+        var host = uri.IdnHost.TrimEnd('.');
+        return domains.Any(domain =>
             string.Equals(host, domain, StringComparison.OrdinalIgnoreCase)
             || host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase));
     }

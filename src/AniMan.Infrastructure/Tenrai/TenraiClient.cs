@@ -77,6 +77,9 @@ public sealed class TenraiClient : IMediaSourceClient
     {
         if (outcome.Exception is HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError })
             return false;
+        // An answer over the size limit would be just as big the second time.
+        if (outcome.Exception is HttpRequestException { HttpRequestError: HttpRequestError.ConfigurationLimitExceeded })
+            return false;
         if (outcome.Exception is HttpRequestException) return true;
         if (outcome.Result is not { } response) return false;
 
@@ -192,6 +195,13 @@ public sealed class TenraiClient : IMediaSourceClient
         {
             _logger.LogWarning("Tenrai request timed out: {Url}", relativeUrl);
             return Result<T>.Failure("The Tenrai request timed out.", ErrorKind.Timeout);
+        }
+        catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+        {
+            // The answer was bigger than the client's MaxResponseContentBufferSize: not a
+            // connection problem, so it must not be reported as "offline".
+            _logger.LogWarning(ex, "Tenrai answer exceeded the size limit: {Url}", relativeUrl);
+            return Result<T>.Failure("Tenrai sent an unexpectedly large answer.");
         }
         catch (HttpRequestException ex) when (ex.StatusCode is null)
         {
