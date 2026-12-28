@@ -340,7 +340,7 @@
   <data name="Error_NotFound" xml:space="preserve"><value>Bu kayıt MyAnimeList'te bulunamadı.</value></data>
   <data name="Error_Unexpected" xml:space="preserve"><value>Bir şeyler ters gitti.</value></data>
   <data name="Error_LocalData" xml:space="preserve"><value>Kütüphane verisine erişilemiyor. Uygulamayı tekrar başlatmayı dene.</value></data>
-  <data name="Error_BackupTooLarge" xml:space="preserve"><value>Yedek dosyası fazlasıyla büyük (en fazla 50 MB).</value></data>
+  <data name="Error_BackupTooLarge" xml:space="preserve"><value>Yedek dosyası fazlasıyla büyük (en fazla 256 MB).</value></data>
   <data name="Error_BackupInvalid" xml:space="preserve"><value>Yedek dosyası okunamadı ya da geçersiz.</value></data>
   <data name="Error_BackupTooNew" xml:space="preserve"><value>Bu yedek AniMan'ın daha yeni bir sürümüyle alınmış. Uygulamayı güncelleyip tekrar dene.</value></data>
   <data name="Error_BackupEmptyOverwrite" xml:space="preserve"><value>Yedekte hiç öğe yok. Kütüphanenin silinmemesi için işlem durduruldu.</value></data>
@@ -388,6 +388,9 @@
   <data name="Settings_MergeConflictBackupManga" xml:space="preserve"><value>Yedek (aktif): {0} okunan bölüm · {1} not</value></data>
   <data name="Settings_MergeConflictRatingPart" xml:space="preserve"><value> · Puan {0:0.#}</value></data>
   <data name="Settings_MergeConflictUpdatedPart" xml:space="preserve"><value> · Güncelleme {0}</value></data>
+  <data name="Settings_ExportProgressTitle" xml:space="preserve"><value>Yedek dışa aktarılıyor</value></data>
+  <data name="Settings_ExportStageWriting" xml:space="preserve"><value>Kütüphane yazılıyor… {0} / {1}</value></data>
+  <data name="Settings_ExportStageVerifying" xml:space="preserve"><value>Yedek doğrulanıyor…</value></data>
   <data name="Notify_ImportRunningTitle" xml:space="preserve"><value>İçe aktarma sürüyor</value></data>
   <data name="Notify_ImportRunningMessage" xml:space="preserve"><value>Pencereyi işlem bitince kapatabilirsin.</value></data>
   <data name="Error_RecoveryBackupFailed" xml:space="preserve"><value>Kurtarma yedeği oluşturulamadı veya doğrulanamadı. Kütüphane değiştirilmeden işlem durduruldu. Disk alanını ve yedek klasörünün yazma izinlerini kontrol et.</value></data>

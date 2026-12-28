@@ -541,7 +541,7 @@ public class ExportServiceTests : IDisposable
     {
         SeedItem(100, MediaType.Anime, 1, 8, "Keep me");
         await using (var big = File.Create(_tempFile))
-            big.SetLength(50L * 1024 * 1024 + 1); // just over 50 MB, contents never read
+            big.SetLength(ExportService.DefaultMaxBackupSizeBytes + 1); // just over 256 MB, contents never read
 
         var result = await Create().ImportAsync(_tempFile, ImportMode.Overwrite);
 
@@ -1030,7 +1030,7 @@ public class ExportServiceTests : IDisposable
         (await svc.InspectBackupAsync(_tempFile)).Kind.Should().Be(ErrorKind.BackupTooNew);
 
         await using (var big = File.Create(_tempFile))
-            big.SetLength(50L * 1024 * 1024 + 1);
+            big.SetLength(ExportService.DefaultMaxBackupSizeBytes + 1);
         (await svc.InspectBackupAsync(_tempFile)).Kind.Should().Be(ErrorKind.BackupTooLarge);
     }
 

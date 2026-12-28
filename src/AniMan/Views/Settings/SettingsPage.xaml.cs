@@ -21,7 +21,7 @@ public partial class SettingsPage : UserControl
     private readonly ISnackbarService _snackbar;
     private readonly BusyOverlayViewModel _busy;
     private readonly ILogger<SettingsPage> _logger;
-    private bool _importInProgress;
+    private bool _backupOpInProgress;
 
     /// <summary>A very fast import would only flash the overlay; keep it up long enough to read.</summary>
     private static readonly TimeSpan MinimumOverlayTime = TimeSpan.FromMilliseconds(700);
@@ -77,6 +77,8 @@ public partial class SettingsPage : UserControl
 
     private async void OnExportClicked(object sender, RoutedEventArgs e)
     {
+        if (_backupOpInProgress) return;
+        _backupOpInProgress = true;
         try
         {
             var dlg = new SaveFileDialog
@@ -89,7 +91,7 @@ public partial class SettingsPage : UserControl
             };
             if (dlg.ShowDialog() != true) return;
 
-            var result = await _viewModel.ExportAsync(dlg.FileName);
+            var result = await RunExportWithProgressAsync(dlg.FileName);
 
             if (result.IsSuccess)
             {
@@ -108,12 +110,16 @@ public partial class SettingsPage : UserControl
         {
             _logger.LogError(ex, "Export workflow failed");
         }
+        finally
+        {
+            _backupOpInProgress = false;
+        }
     }
 
     private async void OnImportClicked(object sender, RoutedEventArgs e)
     {
-        if (_importInProgress) return;
-        _importInProgress = true;
+        if (_backupOpInProgress) return;
+        _backupOpInProgress = true;
         try
         {
             var dlg = new OpenFileDialog
@@ -141,6 +147,7 @@ public partial class SettingsPage : UserControl
             {
                 var outcome = await _viewModel.RunSafeReplaceImportAsync(
                     dlg.FileName,
+                    InspectBackupWithProgressAsync,
                     new ReplacePrompts(this),
                     new MergePrompts(this),
                     (review, chosenMode, resolutions, ct) => RunImportWithProgressAsync(
@@ -164,6 +171,7 @@ public partial class SettingsPage : UserControl
             {
                 var outcome = await _viewModel.RunSafeMergeImportAsync(
                     dlg.FileName,
+                    InspectBackupWithProgressAsync,
                     new MergePrompts(this),
                     (review, resolutions, ct) => RunImportWithProgressAsync(
                         progress => _viewModel.ImportAsync(review, ImportMode.Merge, progress, resolutions, ct)));
@@ -196,9 +204,54 @@ public partial class SettingsPage : UserControl
         }
         finally
         {
-            _importInProgress = false;
+            _backupOpInProgress = false;
         }
     }
+
+    private async Task<Result> RunExportWithProgressAsync(string filePath)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        _busy.Show(
+            LocalizationManager.Get("Settings_ExportProgressTitle"),
+            string.Empty);
+        try
+        {
+            var progress = new Progress<ExportProgress>(p => _busy.Update(DescribeExportStage(p), p.Fraction));
+            var result = await _viewModel.ExportAsync(filePath, progress);
+
+            var remaining = MinimumOverlayTime - stopwatch.Elapsed;
+            if (result.IsSuccess && remaining > TimeSpan.Zero)
+                await Task.Delay(remaining);
+
+            return result;
+        }
+        finally
+        {
+            _busy.Hide();
+        }
+    }
+
+    private async Task<Result<BackupReview>> InspectBackupWithProgressAsync(string filePath, CancellationToken ct)
+    {
+        _busy.Show(
+            LocalizationManager.Get("Settings_ImportProgressTitle"),
+            LocalizationManager.Get("Settings_ImportStageReading"));
+        try
+        {
+            var progress = new Progress<ImportProgress>(p => _busy.Update(DescribeStage(p), p.Fraction));
+            return await _viewModel.InspectBackupAsync(filePath, progress, ct);
+        }
+        finally
+        {
+            _busy.Hide();
+        }
+    }
+
+    private static string DescribeExportStage(ExportProgress p) => p.Stage switch
+    {
+        ExportStage.Writing => string.Format(LocalizationManager.Culture, LocalizationManager.Get("Settings_ExportStageWriting"), p.Done, p.Total),
+        _ => LocalizationManager.Get("Settings_ExportStageVerifying")
+    };
 
     /// <summary>
     /// Runs the import behind the window-wide progress overlay. Progress callbacks arrive

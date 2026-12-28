@@ -60,8 +60,22 @@ public static class ReplaceImportWorkflow
             filePath, exportService, trackingService, prompts, mergePrompts: null,
             (review, mode, _, token) => runImport(review, mode, token), ct);
 
+    public static Task<ReplaceImportResult> ExecuteAsync(
+        string filePath,
+        IExportService exportService,
+        ITrackingService trackingService,
+        IReplaceImportPrompts prompts,
+        IMergeImportPrompts? mergePrompts,
+        Func<BackupReview, ImportMode, IReadOnlyDictionary<MediaKey, MergeConflictAction>?, CancellationToken, Task<Result<ImportSummary>>> runImport,
+        CancellationToken ct = default) =>
+        ExecuteAsync(
+            filePath,
+            (path, token) => exportService.InspectBackupAsync(path, ct: token),
+            exportService, trackingService, prompts, mergePrompts, runImport, ct);
+
     public static async Task<ReplaceImportResult> ExecuteAsync(
         string filePath,
+        Func<string, CancellationToken, Task<Result<BackupReview>>> inspectBackup,
         IExportService exportService,
         ITrackingService trackingService,
         IReplaceImportPrompts prompts,
@@ -70,11 +84,11 @@ public static class ReplaceImportWorkflow
         CancellationToken ct = default)
     {
         // Keep SynchronizationContext across awaits: prompts and runImport interact with UI state.
-        var inspected = await exportService.InspectBackupAsync(filePath, ct);
+        var inspected = await inspectBackup(filePath, ct);
         if (!inspected.IsSuccess)
             return ReplaceImportResult.Failed(inspected.Kind);
 
-        var review = inspected.Value!;
+        using var review = inspected.Value!;
 
         if (review.IsEmpty)
             return ReplaceImportResult.Failed(ErrorKind.BackupEmptyOverwrite, review);

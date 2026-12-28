@@ -340,7 +340,7 @@
   <data name="Error_NotFound" xml:space="preserve"><value>This title wasn't found on MyAnimeList.</value></data>
   <data name="Error_Unexpected" xml:space="preserve"><value>Something went wrong.</value></data>
   <data name="Error_LocalData" xml:space="preserve"><value>Your library data can't be accessed. Try restarting the app.</value></data>
-  <data name="Error_BackupTooLarge" xml:space="preserve"><value>The backup file is too large (50 MB maximum).</value></data>
+  <data name="Error_BackupTooLarge" xml:space="preserve"><value>The backup file is too large (256 MB maximum).</value></data>
   <data name="Error_BackupInvalid" xml:space="preserve"><value>The backup file couldn't be read or isn't valid.</value></data>
   <data name="Error_BackupTooNew" xml:space="preserve"><value>This backup was made with a newer version of AniMan. Update the app and try again.</value></data>
   <data name="Error_BackupEmptyOverwrite" xml:space="preserve"><value>The backup has no items. The operation was stopped so your library isn't deleted.</value></data>
@@ -388,6 +388,9 @@
   <data name="Settings_MergeConflictBackupManga" xml:space="preserve"><value>Backup (active): {0} read ch. · {1} notes</value></data>
   <data name="Settings_MergeConflictRatingPart" xml:space="preserve"><value> · Rating {0:0.#}</value></data>
   <data name="Settings_MergeConflictUpdatedPart" xml:space="preserve"><value> · Updated {0}</value></data>
+  <data name="Settings_ExportProgressTitle" xml:space="preserve"><value>Exporting backup</value></data>
+  <data name="Settings_ExportStageWriting" xml:space="preserve"><value>Writing library… {0} / {1}</value></data>
+  <data name="Settings_ExportStageVerifying" xml:space="preserve"><value>Verifying backup…</value></data>
   <data name="Notify_ImportRunningTitle" xml:space="preserve"><value>Import in progress</value></data>
   <data name="Notify_ImportRunningMessage" xml:space="preserve"><value>You can close the window once it has finished.</value></data>
   <data name="Error_RecoveryBackupFailed" xml:space="preserve"><value>The recovery backup could not be created or verified. The operation stopped before changing your library. Check available disk space and write permissions for the backup folder.</value></data>

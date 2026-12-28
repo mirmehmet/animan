@@ -208,9 +208,10 @@ public partial class SettingsViewModel(
 
     // ── Backup / Restore ──────────────────────────────────────────────────────
 
-    public async Task<Result> ExportAsync(string filePath)
+    public async Task<Result> ExportAsync(
+        string filePath, IProgress<ExportProgress>? progress = null, CancellationToken ct = default)
     {
-        var result = await exportService.ExportAsync(filePath);
+        var result = await exportService.ExportAsync(filePath, progress, ct);
         if (result.IsSuccess)
             await RefreshLastBackupAsync();
         return result;
@@ -220,8 +221,9 @@ public partial class SettingsViewModel(
     public Task<Result<int>> CountLibraryItemsAsync(CancellationToken ct = default) =>
         trackingService.CountAllItemsAsync(ct);
 
-    public Task<Result<BackupReview>> InspectBackupAsync(string filePath, CancellationToken ct = default) =>
-        exportService.InspectBackupAsync(filePath, ct);
+    public Task<Result<BackupReview>> InspectBackupAsync(
+        string filePath, IProgress<ImportProgress>? progress = null, CancellationToken ct = default) =>
+        exportService.InspectBackupAsync(filePath, progress, ct);
 
     public Task<Result<ImportSummary>> ImportAsync(
         string filePath, ImportMode mode, IProgress<ImportProgress>? progress = null, CancellationToken ct = default) =>
@@ -235,18 +237,20 @@ public partial class SettingsViewModel(
 
     public Task<MergeImportResult> RunSafeMergeImportAsync(
         string filePath,
+        Func<string, CancellationToken, Task<Result<BackupReview>>> inspectBackup,
         IMergeImportPrompts prompts,
         Func<BackupReview, IReadOnlyDictionary<MediaKey, MergeConflictAction>?, CancellationToken, Task<Result<ImportSummary>>> runMerge,
         CancellationToken ct = default) =>
-        MergeImportWorkflow.ExecuteAsync(filePath, exportService, prompts, runMerge, ct);
+        MergeImportWorkflow.ExecuteAsync(filePath, inspectBackup, exportService, prompts, runMerge, ct);
 
     public Task<ReplaceImportResult> RunSafeReplaceImportAsync(
         string filePath,
+        Func<string, CancellationToken, Task<Result<BackupReview>>> inspectBackup,
         IReplaceImportPrompts prompts,
         IMergeImportPrompts mergePrompts,
         Func<BackupReview, ImportMode, IReadOnlyDictionary<MediaKey, MergeConflictAction>?, CancellationToken, Task<Result<ImportSummary>>> runImport,
         CancellationToken ct = default) =>
-        ReplaceImportWorkflow.ExecuteAsync(filePath, exportService, trackingService, prompts, mergePrompts, runImport, ct);
+        ReplaceImportWorkflow.ExecuteAsync(filePath, inspectBackup, exportService, trackingService, prompts, mergePrompts, runImport, ct);
 
     // ── Trash management ─────────────────────────────────────────────────────
 

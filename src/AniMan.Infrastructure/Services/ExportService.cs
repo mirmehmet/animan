@@ -12,15 +12,46 @@ using Microsoft.Extensions.Logging;
 
 namespace AniMan.Infrastructure.Services;
 
-public sealed class ExportService(
-    IDbContextFactory<LibraryDbContext> libraryFactory,
-    CoverStore coverStore,
-    StoragePaths paths,
-    ILogger<ExportService> logger) : IExportService
+public sealed class ExportService : IExportService
 {
+    private readonly IDbContextFactory<LibraryDbContext> _libraryFactory;
+    private readonly CoverStore _coverStore;
+    private readonly StoragePaths _paths;
+    private readonly ILogger<ExportService> _logger;
+    private readonly long _maxBackupSizeBytes;
+    private readonly TimeProvider _time;
+
     // v2 (extended snapshot metadata) only adds optional fields: v1 files import unchanged.
     internal const int CurrentSchemaVersion = 2;
-    private const long MaxBackupSizeBytes = 50L * 1024 * 1024; // 50 MB
+    public const long DefaultMaxBackupSizeBytes = 256L * 1024 * 1024; // 256 MB
+    private const int ExportBatchSize = 100;
+    private const int ImportBatchSize = 200;
+    private const double ExportWriteEndsAt = 0.80;
+
+    public ExportService(
+        IDbContextFactory<LibraryDbContext> libraryFactory,
+        CoverStore coverStore,
+        StoragePaths paths,
+        ILogger<ExportService> logger)
+        : this(libraryFactory, coverStore, paths, logger, DefaultMaxBackupSizeBytes, TimeProvider.System)
+    {
+    }
+
+    internal ExportService(
+        IDbContextFactory<LibraryDbContext> libraryFactory,
+        CoverStore coverStore,
+        StoragePaths paths,
+        ILogger<ExportService> logger,
+        long maxBackupSizeBytes,
+        TimeProvider? time = null)
+    {
+        _libraryFactory = libraryFactory;
+        _coverStore = coverStore;
+        _paths = paths;
+        _logger = logger;
+        _maxBackupSizeBytes = maxBackupSizeBytes;
+        _time = time ?? TimeProvider.System;
+    }
 
     /// <summary>
     /// "Anime" or "Manga" (any case), as every AniMan version wrote it. <c>Enum.TryParse</c>
@@ -48,51 +79,166 @@ public sealed class ExportService(
         Converters = { new UtcDateTimeConverter() }
     };
 
-    public async Task<Result> ExportAsync(string filePath, CancellationToken ct = default)
+    public Task<Result> ExportAsync(string filePath, CancellationToken ct = default) =>
+        ExportAsync(filePath, progress: null, ct);
+
+    public async Task<Result> ExportAsync(
+        string filePath, IProgress<ExportProgress>? progress, CancellationToken ct = default)
     {
         var tmpPath = $"{filePath}.{Guid.NewGuid():N}.tmp";
         try
         {
-            await using var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            await using var db = await _libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
             var statuses = await db.TrackingStatuses.AsNoTracking()
                 .OrderBy(s => s.Id)
                 .Select(s => new StatusDto(s.Name, s.IsDefault, s.DisplayOrder, s.Color))
                 .ToListAsync(ct).ConfigureAwait(false);
 
-            // Split: six collections in one JOIN would repeat every row once per combination
-            // of progress rows, notes and overrides.
-            var items = await db.LibraryItems.AsNoTracking()
-                .AsSplitQuery()
-                .Include(i => i.Status)
-                .Include(i => i.Snapshot)
-                .Include(i => i.EpisodeProgress)
-                .Include(i => i.ChapterProgress)
-                .Include(i => i.Notes)
-                .Include(i => i.StreamingOverrides)
-                .ToListAsync(ct).ConfigureAwait(false);
-
-            var backup = new LibraryBackup<LibraryItemDto>
-            {
-                SchemaVersion = CurrentSchemaVersion,
-                ExportedAt = DateTime.UtcNow,
-                Statuses = statuses,
-                Items = items.Select(ToDto).ToList()
-            };
+            var totalItems = await db.LibraryItems.AsNoTracking().CountAsync(ct).ConfigureAwait(false);
+            var exportedAt = _time.GetUtcNow().UtcDateTime;
 
             var dir = Path.GetDirectoryName(filePath);
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
 
-            await using (var stream = File.Create(tmpPath))
-                await JsonSerializer.SerializeAsync(stream, backup, JsonOptions, ct).ConfigureAwait(false);
+            Report(progress, ExportStage.Writing, 0, 0, totalItems);
+
+            var exportedCount = 0;
+            var exceededLimit = false;
+
+            await using (var stream = new FileStream(
+                tmpPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                bufferSize: 64 * 1024, FileOptions.Asynchronous))
+            await using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("schemaVersion", CurrentSchemaVersion);
+                writer.WritePropertyName("exportedAt");
+                JsonSerializer.Serialize(writer, exportedAt, JsonOptions);
+
+                writer.WritePropertyName("statuses");
+                writer.WriteStartArray();
+                foreach (var status in statuses)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    JsonSerializer.Serialize(writer, status, JsonOptions);
+                }
+                writer.WriteEndArray();
+
+                writer.WritePropertyName("items");
+                writer.WriteStartArray();
+
+                var lastId = 0;
+                var reportEvery = Math.Max(1, totalItems / 50);
+                while (!exceededLimit)
+                {
+                    ct.ThrowIfCancellationRequested();
+
+                    // Keyset pagination keeps RAM bounded while avoiding cartesian explosion.
+                    var page = await db.LibraryItems.AsNoTracking()
+                        .AsSplitQuery()
+                        .Where(i => i.Id > lastId)
+                        .OrderBy(i => i.Id)
+                        .Take(ExportBatchSize)
+                        .Include(i => i.Status)
+                        .Include(i => i.Snapshot)
+                        .Include(i => i.EpisodeProgress)
+                        .Include(i => i.ChapterProgress)
+                        .Include(i => i.Notes)
+                        .Include(i => i.StreamingOverrides)
+                        .ToListAsync(ct).ConfigureAwait(false);
+
+                    if (page.Count == 0)
+                        break;
+
+                    foreach (var item in page)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        JsonSerializer.Serialize(writer, ToDto(item), JsonOptions);
+                        exportedCount++;
+
+                        if (writer.BytesPending >= 64 * 1024)
+                            await writer.FlushAsync(ct).ConfigureAwait(false);
+
+                        if (stream.Length + writer.BytesPending > _maxBackupSizeBytes)
+                        {
+                            exceededLimit = true;
+                            break;
+                        }
+
+                        if (exportedCount % reportEvery == 0 || exportedCount == totalItems)
+                        {
+                            var fraction = totalItems > 0
+                                ? ExportWriteEndsAt * Math.Min(1.0, (double)exportedCount / totalItems)
+                                : ExportWriteEndsAt;
+                            Report(progress, ExportStage.Writing, fraction, exportedCount, Math.Max(totalItems, exportedCount));
+                        }
+                    }
+
+                    lastId = page[^1].Id;
+                    await writer.FlushAsync(ct).ConfigureAwait(false);
+                }
+
+                if (!exceededLimit)
+                {
+                    writer.WriteEndArray();
+                    writer.WriteEndObject();
+                    await writer.FlushAsync(ct).ConfigureAwait(false);
+                    await stream.FlushAsync(ct).ConfigureAwait(false);
+                    if (stream.Length > _maxBackupSizeBytes)
+                        exceededLimit = true;
+                }
+            }
+
+            if (exceededLimit || new FileInfo(tmpPath).Length > _maxBackupSizeBytes)
+            {
+                TryDeleteTempFile(tmpPath);
+                _logger.LogWarning(
+                    "Export to {Path} exceeded the maximum backup size of {Limit} bytes",
+                    filePath, _maxBackupSizeBytes);
+                return Result.Failure("Backup file is too large.", ErrorKind.BackupTooLarge);
+            }
+
+            Report(progress, ExportStage.Verifying, ExportWriteEndsAt, 0, exportedCount);
+
+            var verified = await StreamingBackupReader.ReadAsync(
+                tmpPath, JsonOptions, _maxBackupSizeBytes,
+                verifyOnly: true,
+                reportProgress: f => Report(
+                    progress, ExportStage.Verifying,
+                    ExportWriteEndsAt + (1 - ExportWriteEndsAt) * Math.Clamp(f, 0, 0.99),
+                    exportedCount, exportedCount),
+                ct: ct).ConfigureAwait(false);
+
+            if (!verified.IsSuccess)
+            {
+                TryDeleteTempFile(tmpPath);
+                _logger.LogError(
+                    "Exported backup verification failed for {Path}: {Error}", filePath, verified.Error);
+                var kind = verified.Kind == ErrorKind.BackupTooLarge ? ErrorKind.BackupTooLarge : ErrorKind.ExportFailed;
+                return Result.Failure("Exported backup failed verification.", kind);
+            }
+
+            using (var check = verified.Value!)
+            {
+                if (check.Errors.Count > 0 || check.ValidCount != exportedCount)
+                {
+                    TryDeleteTempFile(tmpPath);
+                    _logger.LogError(
+                        "Exported backup verification mismatch for {Path}: expected {Expected} valid items, got {Actual} valid and {Errors} invalid",
+                        filePath, exportedCount, check.ValidCount, check.Errors.Count);
+                    return Result.Failure("Exported backup failed verification.", ErrorKind.ExportFailed);
+                }
+            }
 
             File.Move(tmpPath, filePath, overwrite: true);
 
-            await UpsertSettingAsync(db, SettingKeys.LastBackupAt, backup.ExportedAt.ToString("O"), ct).ConfigureAwait(false);
+            await UpsertSettingAsync(db, SettingKeys.LastBackupAt, exportedAt.ToString("O"), ct).ConfigureAwait(false);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
-            logger.LogInformation("Exported {Count} library items to {Path}", backup.Items.Count, filePath);
+            Report(progress, ExportStage.Verifying, 1, exportedCount, exportedCount);
+            _logger.LogInformation("Exported and verified {Count} library items to {Path}", exportedCount, filePath);
             return Result.Success();
         }
         catch (OperationCanceledException)
@@ -103,7 +249,7 @@ public sealed class ExportService(
         catch (Exception ex)
         {
             TryDeleteTempFile(tmpPath);
-            logger.LogError(ex, "Export to {Path} failed", filePath);
+            _logger.LogError(ex, "Export to {Path} failed", filePath);
             return Result.Failure("Export failed. Check the log file for details.", ErrorKind.ExportFailed);
         }
     }
@@ -124,11 +270,11 @@ public sealed class ExportService(
         public int Restored { get; set; }
     }
 
-    private readonly record struct PendingCover(LibraryItem Entity, int MalId, MediaType MediaType, string Url);
+    private readonly record struct PendingCover(int LibraryItemId, int MalId, MediaType MediaType, string Url);
 
     private sealed class PreparedBackupReview(string filePath, BackupValidation validation)
         : BackupReview(
-            validation.Items.Count,
+            validation.ValidCount,
             validation.Errors.Select(e => new BackupRowError(e.Row, e.Field)).ToList(),
             validation.DuplicateRows.Count,
             validation.MissingMetadataRows.Count,
@@ -136,17 +282,33 @@ public sealed class ExportService(
     {
         public string FilePath { get; } = filePath;
         public BackupValidation Validation { get; } = validation;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Validation.Dispose();
+            base.Dispose(disposing);
+        }
     }
+
+    private static void Report(
+        IProgress<ExportProgress>? progress, ExportStage stage, double fraction, int done = 0, int total = 0) =>
+        progress?.Report(new ExportProgress(stage, Math.Clamp(fraction, 0, 1), done, total));
 
     private static void Report(
         IProgress<ImportProgress>? progress, ImportStage stage, double fraction, int done = 0, int total = 0) =>
         progress?.Report(new ImportProgress(stage, Math.Clamp(fraction, 0, 1), done, total));
 
-    public async Task<Result<BackupReview>> InspectBackupAsync(string filePath, CancellationToken ct = default)
+    public async Task<Result<BackupReview>> InspectBackupAsync(
+        string filePath, IProgress<ImportProgress>? progress = null, CancellationToken ct = default)
     {
         try
         {
-            var read = await ReadBackupAsync(filePath, ct).ConfigureAwait(false);
+            var read = await StreamingBackupReader.ReadAsync(
+                filePath, JsonOptions, _maxBackupSizeBytes,
+                verifyOnly: false,
+                reportProgress: f => Report(progress, ImportStage.Reading, f),
+                ct: ct).ConfigureAwait(false);
             if (!read.IsSuccess)
                 return Result<BackupReview>.Failure(read.Error!, read.Kind);
 
@@ -155,7 +317,7 @@ public sealed class ExportService(
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Inspecting backup {Path} failed", filePath);
+            _logger.LogError(ex, "Inspecting backup {Path} failed", filePath);
             return Result<BackupReview>.Failure("Backup file may be invalid or unreadable.", ErrorKind.BackupInvalid);
         }
     }
@@ -163,21 +325,18 @@ public sealed class ExportService(
     public async Task<Result<IReadOnlyList<MergeConflict>>> FindMergeConflictsAsync(
         BackupReview review, CancellationToken ct = default)
     {
-        if (review is not PreparedBackupReview prepared)
+        if (review is not PreparedBackupReview prepared || prepared.Validation.IsDisposed)
         {
             return Result<IReadOnlyList<MergeConflict>>.Failure(
                 "Backup review was not created by ExportService.", ErrorKind.BackupInvalid);
         }
 
-        var activeInBackup = prepared.Validation.Items
-            .Where(x => x.Item.DeletedAt is null)
-            .ToList();
-        if (activeInBackup.Count == 0)
+        if (prepared.Validation.ValidCount == 0)
             return Result<IReadOnlyList<MergeConflict>>.Success([]);
 
         try
         {
-            await using var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            await using var db = await _libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
             var trashedLocal = await db.LibraryItems.AsNoTracking()
                 .AsSplitQuery()
                 .Where(i => i.DeletedAt != null)
@@ -193,8 +352,11 @@ public sealed class ExportService(
             var trashedByKey = trashedLocal.ToDictionary(i => new MediaKey(i.MalId, i.MediaType));
             var conflicts = new List<MergeConflict>();
 
-            foreach (var (dto, mediaType) in activeInBackup)
+            foreach (var (dto, mediaType) in prepared.Validation.EnumerateItems(ct))
             {
+                if (dto.DeletedAt is not null)
+                    continue;
+
                 var key = new MediaKey(dto.MalId, mediaType);
                 if (!trashedByKey.TryGetValue(key, out var local))
                     continue;
@@ -241,7 +403,7 @@ public sealed class ExportService(
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Checking merge conflicts for {Path} failed", prepared.FilePath);
+            _logger.LogError(ex, "Checking merge conflicts for {Path} failed", prepared.FilePath);
             return Result<IReadOnlyList<MergeConflict>>.Failure(
                 "Could not inspect the local library for merge conflicts.", ErrorKind.LocalData);
         }
@@ -256,17 +418,22 @@ public sealed class ExportService(
         {
             Report(progress, ImportStage.Reading, 0);
 
-            var read = await ReadBackupAsync(filePath, ct).ConfigureAwait(false);
+            var read = await StreamingBackupReader.ReadAsync(
+                filePath, JsonOptions, _maxBackupSizeBytes,
+                verifyOnly: false,
+                reportProgress: f => Report(progress, ImportStage.Reading, ReadEndsAt * f),
+                ct: ct).ConfigureAwait(false);
             if (!read.IsSuccess)
                 return Result<ImportSummary>.Failure(read.Error!, read.Kind);
 
-            return await ImportValidatedAsync(read.Value!, filePath, mode, progress, conflictResolutions: null, ct)
+            using var backup = read.Value!;
+            return await ImportValidatedAsync(backup, filePath, mode, progress, conflictResolutions: null, ct)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Import from {Path} failed", filePath);
+            _logger.LogError(ex, "Import from {Path} failed", filePath);
             return Result<ImportSummary>.Failure("Import failed. The backup file may be invalid or unreadable.", ErrorKind.BackupInvalid);
         }
     }
@@ -277,7 +444,7 @@ public sealed class ExportService(
         IReadOnlyDictionary<MediaKey, MergeConflictAction>? conflictResolutions = null,
         CancellationToken ct = default)
     {
-        if (review is not PreparedBackupReview prepared)
+        if (review is not PreparedBackupReview prepared || prepared.Validation.IsDisposed)
         {
             return Task.FromResult(Result<ImportSummary>.Failure(
                 "Backup review was not created by ExportService.", ErrorKind.BackupInvalid));
@@ -294,13 +461,13 @@ public sealed class ExportService(
     {
         ct.ThrowIfCancellationRequested();
 
-        if (backup.Items.Count == 0 && backup.Errors.Count == 0 && mode == ImportMode.Overwrite)
+        if (backup.ValidCount == 0 && backup.Errors.Count == 0 && mode == ImportMode.Overwrite)
             return Result<ImportSummary>.Failure("Backup contains no items.", ErrorKind.BackupEmptyOverwrite);
-        if (backup.Items.Count == 0 || (mode == ImportMode.Overwrite && backup.Errors.Count > 0))
+        if (backup.ValidCount == 0 || (mode == ImportMode.Overwrite && backup.Errors.Count > 0))
             return Result<ImportSummary>.Failure("Backup contains invalid items.", ErrorKind.BackupInvalid);
 
-        var backupItems = backup.Items;
-        Report(progress, ImportStage.Saving, ReadEndsAt, 0, backupItems.Count);
+        var totalValid = backup.ValidCount;
+        Report(progress, ImportStage.Saving, ReadEndsAt, 0, totalValid);
 
         Result<ImportBatch> saved;
         try
@@ -310,7 +477,7 @@ public sealed class ExportService(
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Saving imported items ({Mode}) from {Path} failed", mode, sourcePath);
+            _logger.LogError(ex, "Saving imported items ({Mode}) from {Path} failed", mode, sourcePath);
             return Result<ImportSummary>.Failure("Could not save imported items to the library.", ErrorKind.LocalData);
         }
 
@@ -327,39 +494,36 @@ public sealed class ExportService(
         // With covers, the last cover report already reached 1.0 with its counts. Without
         // any, finish the saving phase here so the bar ends full and the count reads n / n.
         if (batch.PendingCovers.Count == 0)
-            Report(progress, ImportStage.Saving, 1, backupItems.Count, backupItems.Count);
-        logger.LogInformation(
+            Report(progress, ImportStage.Saving, 1, totalValid, totalValid);
+        _logger.LogInformation(
             "Imported {Count} items ({Mode}) from {Path}; {Restored} restored, {Skipped} skipped, {CoversFailed} covers failed",
             batch.Imported, mode, sourcePath, batch.Restored, batch.Skipped, coversFailed);
         return Result<ImportSummary>.Success(new ImportSummary(batch.Imported, batch.Skipped, coversFailed, batch.Restored));
     }
 
     /// <summary>Reads the backup file and rejects missing, oversized, empty or too-new files.</summary>
-    internal static async Task<Result<BackupValidation>> ReadBackupAsync(string filePath, CancellationToken ct)
-    {
-        var fileInfo = new FileInfo(filePath);
-        if (!fileInfo.Exists)
-            return Result<BackupValidation>.Failure($"Backup file not found: {filePath}", ErrorKind.BackupInvalid);
+    internal static Task<Result<BackupValidation>> ReadBackupAsync(
+        string filePath, CancellationToken ct) =>
+        ReadBackupAsync(filePath, DefaultMaxBackupSizeBytes, StreamingBackupReader.DefaultBufferSize,
+            StreamingBackupReader.DefaultInMemoryItemLimit, StreamingBackupReader.DefaultInMemoryByteLimit,
+            stagingDirectory: null, ct);
 
-        if (fileInfo.Length > MaxBackupSizeBytes)
-            return Result<BackupValidation>.Failure("Backup file is too large (maximum 50 MB).", ErrorKind.BackupTooLarge);
-
-        LibraryBackup<JsonElement>? backup;
-        await using (var stream = File.OpenRead(filePath))
-            backup = await JsonSerializer.DeserializeAsync<LibraryBackup<JsonElement>>(stream, JsonOptions, ct).ConfigureAwait(false);
-
-        if (backup is null || backup.SchemaVersion < 1 || backup.ExportedAt == default)
-            return Result<BackupValidation>.Failure("Backup file is empty or invalid.", ErrorKind.BackupInvalid);
-        if (backup.SchemaVersion > CurrentSchemaVersion)
-            return Result<BackupValidation>.Failure(
-                $"Backup schema version {backup.SchemaVersion} is newer than supported ({CurrentSchemaVersion}).",
-                ErrorKind.BackupTooNew);
-
-        if (backup.Statuses?.Any(s => s is null) == true)
-            return Result<BackupValidation>.Failure("Invalid backup status.", ErrorKind.BackupInvalid);
-
-        return Result<BackupValidation>.Success(BackupValidation.Inspect(backup, JsonOptions, ct));
-    }
+    internal static Task<Result<BackupValidation>> ReadBackupAsync(
+        string filePath,
+        long maxBackupSizeBytes = DefaultMaxBackupSizeBytes,
+        int initialBufferSize = StreamingBackupReader.DefaultBufferSize,
+        int inMemoryItemLimit = StreamingBackupReader.DefaultInMemoryItemLimit,
+        long inMemoryByteLimit = StreamingBackupReader.DefaultInMemoryByteLimit,
+        string? stagingDirectory = null,
+        CancellationToken ct = default) =>
+        StreamingBackupReader.ReadAsync(
+            filePath, JsonOptions, maxBackupSizeBytes,
+            verifyOnly: false, reportProgress: null,
+            initialBufferSize: initialBufferSize,
+            inMemoryItemLimit: inMemoryItemLimit,
+            inMemoryByteLimit: inMemoryByteLimit,
+            stagingDirectory: stagingDirectory,
+            ct: ct);
 
     /// <summary>
     /// Writes the backup's statuses and items in one transaction. Covers are not downloaded here:
@@ -370,10 +534,10 @@ public sealed class ExportService(
         IReadOnlyDictionary<MediaKey, MergeConflictAction>? conflictResolutions,
         CancellationToken ct)
     {
-        var backupItems = backup.Items;
+        var totalValid = backup.ValidCount;
         var batch = new ImportBatch { Skipped = backup.Errors.Count + backup.DuplicateRows.Count };
 
-        await using var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await using var db = await _libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         long version = 0;
         if (mode == ImportMode.Overwrite)
         {
@@ -386,12 +550,12 @@ public sealed class ExportService(
             {
                 try
                 {
-                    await LibraryMigrationBackup.BeforeReplaceAsync(db, paths.BackupsPath, ct).ConfigureAwait(false);
+                    await LibraryMigrationBackup.BeforeReplaceAsync(db, _paths.BackupsPath, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
-                    logger.LogError(ex, "Could not create a verified recovery copy before replace");
+                    _logger.LogError(ex, "Could not create a verified recovery copy before replace");
                     return Result<ImportBatch>.Failure("Recovery backup failed.", ErrorKind.RecoveryBackupFailed);
                 }
             }
@@ -405,25 +569,38 @@ public sealed class ExportService(
             await ClearLibraryAsync(db, ct).ConfigureAwait(false);
         }
 
-        var statusMap = await EnsureStatusesAsync(db, backup.Statuses, ct).ConfigureAwait(false);
+        var statusIds = await EnsureStatusesAsync(db, backup.Statuses, ct).ConfigureAwait(false);
 
-        var (existingActiveKeys, existingTrashedByKey) = mode == ImportMode.Merge
+        var (existingActiveKeys, existingTrashedIdsByKey) = mode == ImportMode.Merge
             ? await LoadLocalKeysAsync(db, ct).ConfigureAwait(false)
             : ([], []);
 
         // About 50 updates over the loop is smooth without flooding the UI thread.
         var processed = 0;
-        var reportEvery = Math.Max(1, backupItems.Count / 50);
+        var reportEvery = Math.Max(1, totalValid / 50);
+        var pendingInBatch = 0;
+        var batchPendingCovers = new List<(LibraryItem Entity, MediaType MediaType, string Url)>();
 
-        foreach (var (dto, mediaType) in backupItems)
+        async Task FlushBatchAsync()
+        {
+            if (pendingInBatch == 0) return;
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            foreach (var pending in batchPendingCovers)
+                batch.PendingCovers.Add(new PendingCover(pending.Entity.Id, pending.Entity.MalId, pending.MediaType, pending.Url));
+            batchPendingCovers.Clear();
+            db.ChangeTracker.Clear();
+            pendingInBatch = 0;
+        }
+
+        foreach (var (dto, mediaType) in backup.EnumerateItems(ct))
         {
             ct.ThrowIfCancellationRequested();
 
-            if (++processed % reportEvery == 0 || processed == backupItems.Count)
+            if (++processed % reportEvery == 0 || processed == totalValid)
             {
                 Report(progress, ImportStage.Saving,
-                    ReadEndsAt + (SaveEndsAt - ReadEndsAt) * processed / backupItems.Count,
-                    processed, backupItems.Count);
+                    ReadEndsAt + (SaveEndsAt - ReadEndsAt) * processed / totalValid,
+                    processed, totalValid);
             }
 
             if (existingActiveKeys.Contains((dto.MalId, mediaType)))
@@ -432,7 +609,7 @@ public sealed class ExportService(
                 continue;
             }
 
-            if (existingTrashedByKey.Remove((dto.MalId, mediaType), out var trashedLocal))
+            if (existingTrashedIdsByKey.Remove((dto.MalId, mediaType), out var trashedLocalId))
             {
                 if (dto.DeletedAt is not null)
                 {
@@ -454,15 +631,30 @@ public sealed class ExportService(
                         continue;
 
                     case MergeConflictAction.RestoreLocal:
-                        trashedLocal.DeletedAt = null;
-                        trashedLocal.UpdatedAt = DateTime.UtcNow;
-                        batch.Restored++;
+                    {
+                        var trashedLocal = await db.LibraryItems.FindAsync([trashedLocalId], ct).ConfigureAwait(false);
+                        if (trashedLocal is not null)
+                        {
+                            trashedLocal.DeletedAt = null;
+                            trashedLocal.UpdatedAt = DateTime.UtcNow;
+                            pendingInBatch++;
+                            batch.Restored++;
+                        }
                         continue;
+                    }
 
                     case MergeConflictAction.UseBackup:
-                        db.LibraryItems.Remove(trashedLocal);
-                        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                    {
+                        await FlushBatchAsync().ConfigureAwait(false);
+                        var trashedLocal = await db.LibraryItems.FindAsync([trashedLocalId], ct).ConfigureAwait(false);
+                        if (trashedLocal is not null)
+                        {
+                            db.LibraryItems.Remove(trashedLocal);
+                            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                            db.ChangeTracker.Clear();
+                        }
                         break;
+                    }
 
                     default:
                         batch.Skipped++;
@@ -470,14 +662,17 @@ public sealed class ExportService(
                 }
             }
 
-            var entity = BuildEntity(dto, mediaType, statusMap);
-            PlanCover(entity, mediaType, batch);
+            var entity = BuildEntity(dto, mediaType, statusIds);
+            PlanCover(entity, mediaType, batch, batchPendingCovers);
             db.LibraryItems.Add(entity);
             batch.Imported++;
+            pendingInBatch++;
+
+            if (pendingInBatch >= ImportBatchSize)
+                await FlushBatchAsync().ConfigureAwait(false);
         }
 
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-
+        await FlushBatchAsync().ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return Result<ImportBatch>.Success(batch);
     }
@@ -490,32 +685,29 @@ public sealed class ExportService(
         return (long)command.ExecuteScalar()!;
     }
 
-    /// <summary>Overwrite: removes every item (with its snapshot, progress, notes and overrides) and the custom statuses.</summary>
+    /// <summary>Overwrite: removes every item (cascading snapshots, progress, notes and overrides) and custom statuses.</summary>
     private static async Task ClearLibraryAsync(LibraryDbContext db, CancellationToken ct)
     {
-        // Cascade delete removes snapshots/progress/notes/overrides with their item.
-        db.LibraryItems.RemoveRange(await db.LibraryItems.ToListAsync(ct).ConfigureAwait(false));
-        var customStatuses = await db.TrackingStatuses
-            .Where(s => !s.IsDefault)
-            .ToListAsync(ct).ConfigureAwait(false);
-        if (customStatuses.Count > 0)
-            db.TrackingStatuses.RemoveRange(customStatuses);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await db.LibraryItems.ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await db.TrackingStatuses.Where(s => !s.IsDefault).ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>Merge: the titles already in the library, and the trashed ones a backup item may restore.</summary>
+    /// <summary>Merge: the titles already in the library, and the IDs of trashed ones a backup item may conflict with.</summary>
     private static async Task<(HashSet<(int MalId, MediaType MediaType)> Active,
-            Dictionary<(int MalId, MediaType MediaType), LibraryItem> Trashed)>
+            Dictionary<(int MalId, MediaType MediaType), int> TrashedIds)>
         LoadLocalKeysAsync(LibraryDbContext db, CancellationToken ct)
     {
         var active = new HashSet<(int MalId, MediaType MediaType)>();
-        var trashed = new Dictionary<(int MalId, MediaType MediaType), LibraryItem>();
-        foreach (var local in await db.LibraryItems.ToListAsync(ct).ConfigureAwait(false))
+        var trashed = new Dictionary<(int MalId, MediaType MediaType), int>();
+        var rows = await db.LibraryItems.AsNoTracking()
+            .Select(i => new { i.Id, i.MalId, i.MediaType, i.DeletedAt })
+            .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var local in rows)
         {
             if (local.DeletedAt is null)
                 active.Add((local.MalId, local.MediaType));
             else
-                trashed[(local.MalId, local.MediaType)] = local;
+                trashed[(local.MalId, local.MediaType)] = local.Id;
         }
         return (active, trashed);
     }
@@ -525,11 +717,13 @@ public sealed class ExportService(
     /// canonical cover file if already on disk; otherwise queues the remote download to run
     /// AFTER the SQLite transaction commits.
     /// </summary>
-    private void PlanCover(LibraryItem entity, MediaType mediaType, ImportBatch batch)
+    private void PlanCover(
+        LibraryItem entity, MediaType mediaType, ImportBatch batch,
+        List<(LibraryItem Entity, MediaType MediaType, string Url)> batchPendingCovers)
     {
         if (entity.Snapshot is not { } snap) return;
 
-        var existingLocal = coverStore.GetExistingLocalPath(entity.MalId, mediaType);
+        var existingLocal = _coverStore.GetExistingLocalPath(entity.MalId, mediaType);
         if (existingLocal is not null)
         {
             snap.CoverLocalPath = existingLocal;
@@ -537,7 +731,7 @@ public sealed class ExportService(
         }
         else if (HttpUrlGuard.IsTrustedCoverUrl(snap.CoverOriginalUrl))
         {
-            batch.PendingCovers.Add(new PendingCover(entity, entity.MalId, mediaType, snap.CoverOriginalUrl!));
+            batchPendingCovers.Add((entity, mediaType, snap.CoverOriginalUrl!));
         }
         else if (!string.IsNullOrWhiteSpace(snap.CoverOriginalUrl))
         {
@@ -570,12 +764,12 @@ public sealed class ExportService(
             }
 
             if (mode == ImportMode.Overwrite)
-                coverStore.SweepUnreferenced(batch.ReferencedCovers);
+                _coverStore.SweepUnreferenced(batch.ReferencedCovers);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Import from {Path} saved the library, but finishing its covers failed", filePath);
+            _logger.LogError(ex, "Import from {Path} saved the library, but finishing its covers failed", filePath);
         }
         return coversSaved;
     }
@@ -595,10 +789,10 @@ public sealed class ExportService(
             new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
             async (work, token) =>
             {
-                var path = await coverStore.EnsureAsync(work.MalId, work.MediaType, work.Url, token)
+                var path = await _coverStore.EnsureAsync(work.MalId, work.MediaType, work.Url, token)
                     .ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(path))
-                    downloaded.Add((work.Entity.Id, path));
+                    downloaded.Add((work.LibraryItemId, path));
 
                 // Locked so reports go out in increasing order and the bar never steps back.
                 lock (reportLock)
@@ -615,30 +809,34 @@ public sealed class ExportService(
 
     private async Task SaveCoverPathsAsync(Dictionary<int, string> byItemId, CancellationToken ct)
     {
-        await using var coverDb = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var itemIds = byItemId.Keys.ToList();
-        var snapshots = await coverDb.Snapshots
-            .Where(s => itemIds.Contains(s.LibraryItemId))
-            .ToListAsync(ct).ConfigureAwait(false);
-        foreach (var snap in snapshots)
+        await using var coverDb = await _libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        foreach (var chunk in byItemId.Keys.Chunk(500))
         {
-            if (byItemId.TryGetValue(snap.LibraryItemId, out var resolvedPath))
-                snap.CoverLocalPath = resolvedPath;
+            var snapshots = await coverDb.Snapshots
+                .Where(s => chunk.Contains(s.LibraryItemId))
+                .ToListAsync(ct).ConfigureAwait(false);
+            foreach (var snap in snapshots)
+            {
+                if (byItemId.TryGetValue(snap.LibraryItemId, out var resolvedPath))
+                    snap.CoverLocalPath = resolvedPath;
+            }
+            await coverDb.SaveChangesAsync(ct).ConfigureAwait(false);
+            coverDb.ChangeTracker.Clear();
         }
-        await coverDb.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
     // ── Status reconciliation ──────────────────────────────────────────────────
 
     /// <summary>
-    /// Maps each backup status name to a tracked <see cref="TrackingStatus"/>, inserting
-    /// any custom statuses that don't already exist. Returns a name → entity lookup.
+    /// Maps each backup status name to its database <see cref="TrackingStatus.Id"/>, inserting
+    /// and saving any custom statuses that don't already exist so item batches can clear the tracker safely.
     /// </summary>
-    private static async Task<Dictionary<string, TrackingStatus>> EnsureStatusesAsync(
+    private static async Task<Dictionary<string, int>> EnsureStatusesAsync(
         LibraryDbContext db, IReadOnlyList<StatusDto> backupStatuses, CancellationToken ct)
     {
-        var existing = await db.TrackingStatuses.ToListAsync(ct).ConfigureAwait(false);
-        var map = existing.ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
+        var existing = await db.TrackingStatuses.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+        var map = existing.ToDictionary(s => s.Name, s => s.Id, StringComparer.OrdinalIgnoreCase);
+        var added = new List<TrackingStatus>();
 
         foreach (var dto in backupStatuses)
         {
@@ -655,17 +853,26 @@ public sealed class ExportService(
                 Color = dto.Color
             };
             db.TrackingStatuses.Add(status);
-            map[trimmedName] = status;
+            added.Add(status);
+            map[trimmedName] = 0; // reserve name against duplicates in the same backup
+        }
+
+        if (added.Count > 0)
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            foreach (var status in added)
+                map[status.Name] = status.Id;
+            db.ChangeTracker.Clear();
         }
 
         return map;
     }
 
-    private static TrackingStatus ResolveStatus(
-        Dictionary<string, TrackingStatus> map, string? statusName, MediaType mediaType)
+    private static int ResolveStatusId(
+        Dictionary<string, int> map, string? statusName, MediaType mediaType)
     {
-        if (!string.IsNullOrWhiteSpace(statusName) && map.TryGetValue(statusName.Trim(), out var status))
-            return status;
+        if (!string.IsNullOrWhiteSpace(statusName) && map.TryGetValue(statusName.Trim(), out var statusId))
+            return statusId;
 
         // Fall back to the media-appropriate "Plan to …" default, else any status.
         var fallback = mediaType == MediaType.Anime ? "Plan to watch" : "Plan to read";
@@ -681,7 +888,7 @@ public sealed class ExportService(
         : null;
 
     private static LibraryItem BuildEntity(
-        LibraryItemDto dto, MediaType mediaType, Dictionary<string, TrackingStatus> statusMap)
+        LibraryItemDto dto, MediaType mediaType, Dictionary<string, int> statusIds)
     {
         var sanitizedScore = SanitizeScore(dto.Score);
         var sanitizedRating = SanitizeUserRating(dto.UserRating);
@@ -690,7 +897,7 @@ public sealed class ExportService(
         {
             MalId = dto.MalId,
             MediaType = mediaType,
-            Status = ResolveStatus(statusMap, dto.StatusName, mediaType),
+            StatusId = ResolveStatusId(statusIds, dto.StatusName, mediaType),
             Score = sanitizedScore,
             UserRating = sanitizedRating,
             IsFavorite = dto.IsFavorite,

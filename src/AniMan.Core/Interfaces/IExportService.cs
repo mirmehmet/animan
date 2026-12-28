@@ -5,6 +5,15 @@ namespace AniMan.Core.Interfaces;
 
 public enum ImportMode { Merge, Overwrite }
 
+/// <summary>Export phases, in order. Verification confirms the written file can be read back.</summary>
+public enum ExportStage { Writing, Verifying }
+
+/// <param name="Stage">Current export phase.</param>
+/// <param name="Fraction">Overall completion, 0–1, never decreasing.</param>
+/// <param name="Done">Items processed in this phase (0 when the phase has no item count).</param>
+/// <param name="Total">Total items in this phase (0 when the phase has no item count).</param>
+public sealed record ExportProgress(ExportStage Stage, double Fraction, int Done = 0, int Total = 0);
+
 /// <summary>Import phases, in order. Cover downloads usually dominate the duration.</summary>
 public enum ImportStage { Reading, Saving, DownloadingCovers }
 
@@ -64,7 +73,7 @@ public class BackupReview(
     IReadOnlyList<BackupRowError> errors,
     int duplicateCount = 0,
     int missingMetadataCount = 0,
-    int dateOrderWarningCount = 0)
+    int dateOrderWarningCount = 0) : IDisposable
 {
     public int ValidCount { get; } = validCount;
     public IReadOnlyList<BackupRowError> Errors { get; } = errors;
@@ -76,13 +85,25 @@ public class BackupReview(
     public bool HasErrors => Errors.Count > 0;
     public bool IsMixed => ValidCount > 0 && Errors.Count > 0;
     public bool CanReplace => ValidCount > 0 && Errors.Count == 0;
+
+    public void Dispose()
+    {
+        Dispose(disposing: true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected virtual void Dispose(bool disposing) { }
 }
 
 public interface IExportService
 {
     Task<Result> ExportAsync(string filePath, CancellationToken ct = default);
 
-    Task<Result<BackupReview>> InspectBackupAsync(string filePath, CancellationToken ct = default);
+    Task<Result> ExportAsync(
+        string filePath, IProgress<ExportProgress>? progress, CancellationToken ct = default);
+
+    Task<Result<BackupReview>> InspectBackupAsync(
+        string filePath, IProgress<ImportProgress>? progress = null, CancellationToken ct = default);
 
     Task<Result<IReadOnlyList<MergeConflict>>> FindMergeConflictsAsync(
         BackupReview review, CancellationToken ct = default);

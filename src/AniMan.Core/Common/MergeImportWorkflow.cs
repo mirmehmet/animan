@@ -47,14 +47,27 @@ public static class MergeImportWorkflow
         IExportService exportService,
         IMergeImportPrompts prompts,
         Func<BackupReview, IReadOnlyDictionary<MediaKey, MergeConflictAction>?, CancellationToken, Task<Result<ImportSummary>>> runMerge,
+        CancellationToken ct = default) =>
+        await ExecuteAsync(
+            filePath,
+            (path, token) => exportService.InspectBackupAsync(path, ct: token),
+            exportService, prompts, runMerge, ct);
+
+    public static async Task<MergeImportResult> ExecuteAsync(
+        string filePath,
+        Func<string, CancellationToken, Task<Result<BackupReview>>> inspectBackup,
+        IExportService exportService,
+        IMergeImportPrompts prompts,
+        Func<BackupReview, IReadOnlyDictionary<MediaKey, MergeConflictAction>?, CancellationToken, Task<Result<ImportSummary>>> runMerge,
         CancellationToken ct = default)
     {
         // Keep SynchronizationContext across awaits: prompts and runMerge interact with UI state.
-        var inspected = await exportService.InspectBackupAsync(filePath, ct);
+        var inspected = await inspectBackup(filePath, ct);
         if (!inspected.IsSuccess)
             return MergeImportResult.Failed(inspected.Kind);
 
-        return await ExecuteReviewedAsync(inspected.Value!, exportService, prompts, runMerge, ct);
+        using var review = inspected.Value!;
+        return await ExecuteReviewedAsync(review, exportService, prompts, runMerge, ct);
     }
 
     public static async Task<MergeImportResult> ExecuteReviewedAsync(

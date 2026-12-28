@@ -524,7 +524,8 @@ public class MergeImportWorkflowTests : IDisposable
     {
         var export = new Mock<IExportService>();
         var review = new BackupReview(validCount: 1, errors: []);
-        export.Setup(e => e.InspectBackupAsync(_backupFile, It.IsAny<CancellationToken>()))
+        export.Setup(e => e.InspectBackupAsync(
+                _backupFile, It.IsAny<IProgress<ImportProgress>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<BackupReview>.Success(review));
         export.Setup(e => e.FindMergeConflictsAsync(review, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<IReadOnlyList<MergeConflict>>.Failure("db locked", ErrorKind.LocalData));
