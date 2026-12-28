@@ -409,27 +409,40 @@ public class ExportServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Import_Merge_RestoresLocallyTrashedItemWhenBackupItemIsActive()
+    public async Task Import_Merge_WithoutExplicitChoice_PreservesLocallyTrashedItemAndItsNotes()
     {
         SeedItem(100, MediaType.Anime, 1, 8, "Original");
         var svc = Create();
         await svc.ExportAsync(_tempFile);
 
-        // Soft-delete the local item so it is in Trash
+        // Update local item with newer data and move it to Trash.
+        var deletedAt = new DateTime(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc);
         using (var db = CreateDb())
         {
-            var item = db.LibraryItems.Single(i => i.MalId == 100);
-            item.DeletedAt = DateTime.UtcNow;
+            var item = db.LibraryItems
+                .Include(i => i.Notes)
+                .Include(i => i.EpisodeProgress)
+                .Single(i => i.MalId == 100);
+            item.Score = 10;
+            item.DeletedAt = deletedAt;
+            item.Notes.Single().Content = "Newer local note in trash";
+            item.EpisodeProgress.Add(new EpisodeProgress { EpisodeNumber = 2, IsWatched = true, WatchedAt = deletedAt });
             db.SaveChanges();
         }
 
         var result = await svc.ImportAsync(_tempFile, ImportMode.Merge);
 
         result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be(new ImportSummary(Imported: 0, Skipped: 1, CoversFailed: 0, Restored: 0));
         using var verify = CreateDb();
-        var restored = verify.LibraryItems.Single(i => i.MalId == 100);
-        restored.DeletedAt.Should().BeNull();
-        restored.Score.Should().Be(8);
+        var preserved = verify.LibraryItems
+            .Include(i => i.Notes)
+            .Include(i => i.EpisodeProgress)
+            .Single(i => i.MalId == 100);
+        preserved.DeletedAt.Should().Be(deletedAt);
+        preserved.Score.Should().Be(10);
+        preserved.Notes.Single().Content.Should().Be("Newer local note in trash");
+        preserved.EpisodeProgress.Should().HaveCount(2);
     }
 
     [Fact]

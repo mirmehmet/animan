@@ -121,6 +121,7 @@ public sealed class ExportService(
         public int UntrustedCovers { get; set; }
         public int Imported { get; set; }
         public int Skipped { get; set; }
+        public int Restored { get; set; }
     }
 
     private readonly record struct PendingCover(LibraryItem Entity, int MalId, MediaType MediaType, string Url);
@@ -159,6 +160,93 @@ public sealed class ExportService(
         }
     }
 
+    public async Task<Result<IReadOnlyList<MergeConflict>>> FindMergeConflictsAsync(
+        BackupReview review, CancellationToken ct = default)
+    {
+        if (review is not PreparedBackupReview prepared)
+        {
+            return Result<IReadOnlyList<MergeConflict>>.Failure(
+                "Backup review was not created by ExportService.", ErrorKind.BackupInvalid);
+        }
+
+        var activeInBackup = prepared.Validation.Items
+            .Where(x => x.Item.DeletedAt is null)
+            .ToList();
+        if (activeInBackup.Count == 0)
+            return Result<IReadOnlyList<MergeConflict>>.Success([]);
+
+        try
+        {
+            await using var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var trashedLocal = await db.LibraryItems.AsNoTracking()
+                .AsSplitQuery()
+                .Where(i => i.DeletedAt != null)
+                .Include(i => i.Snapshot)
+                .Include(i => i.EpisodeProgress)
+                .Include(i => i.ChapterProgress)
+                .Include(i => i.Notes)
+                .ToListAsync(ct).ConfigureAwait(false);
+
+            if (trashedLocal.Count == 0)
+                return Result<IReadOnlyList<MergeConflict>>.Success([]);
+
+            var trashedByKey = trashedLocal.ToDictionary(i => new MediaKey(i.MalId, i.MediaType));
+            var conflicts = new List<MergeConflict>();
+
+            foreach (var (dto, mediaType) in activeInBackup)
+            {
+                var key = new MediaKey(dto.MalId, mediaType);
+                if (!trashedByKey.TryGetValue(key, out var local))
+                    continue;
+
+                var title = !string.IsNullOrWhiteSpace(local.Snapshot?.Title)
+                    ? local.Snapshot!.Title
+                    : !string.IsNullOrWhiteSpace(dto.Snapshot?.Title)
+                        ? dto.Snapshot!.Title
+                        : $"#{dto.MalId}";
+
+                var localProgress = mediaType == MediaType.Manga
+                    ? local.ChapterProgress.Count(c => c.IsRead)
+                    : local.EpisodeProgress.Count(e => e.IsWatched);
+                var localNotes = local.Notes.Count(n => !string.IsNullOrWhiteSpace(n.Content));
+                var localRating = local.UserRating ?? (local.Score.HasValue ? (decimal)local.Score.Value : null);
+
+                var backupProgress = mediaType == MediaType.Manga
+                    ? (dto.Chapters ?? []).DistinctBy(c => c.ChapterNumber).Count(c => c.IsRead)
+                    : (dto.Episodes ?? []).DistinctBy(e => e.EpisodeNumber).Count(e => e.IsWatched);
+                var backupNotes = (dto.Notes ?? [])
+                    .Where(n => !string.IsNullOrWhiteSpace(n.Content))
+                    .GroupBy(n => (n.EpisodeNumber, n.ChapterNumber))
+                    .Count();
+                var backupRating = SanitizeUserRating(dto.UserRating)
+                    ?? (SanitizeScore(dto.Score) is { } score ? (decimal)score : null);
+
+                conflicts.Add(new MergeConflict(
+                    key,
+                    title,
+                    new MergeConflictCopy(localProgress, localNotes, localRating, local.UpdatedAt, local.DeletedAt),
+                    new MergeConflictCopy(backupProgress, backupNotes, backupRating, dto.UpdatedAt)));
+            }
+
+            conflicts.Sort((a, b) =>
+            {
+                var cmp = StringComparer.OrdinalIgnoreCase.Compare(a.Title, b.Title);
+                if (cmp != 0) return cmp;
+                cmp = a.Key.MalId.CompareTo(b.Key.MalId);
+                return cmp != 0 ? cmp : a.Key.MediaType.CompareTo(b.Key.MediaType);
+            });
+
+            return Result<IReadOnlyList<MergeConflict>>.Success(conflicts);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Checking merge conflicts for {Path} failed", prepared.FilePath);
+            return Result<IReadOnlyList<MergeConflict>>.Failure(
+                "Could not inspect the local library for merge conflicts.", ErrorKind.LocalData);
+        }
+    }
+
     public async Task<Result<ImportSummary>> ImportAsync(
         string filePath, ImportMode mode,
         IProgress<ImportProgress>? progress = null,
@@ -172,7 +260,8 @@ public sealed class ExportService(
             if (!read.IsSuccess)
                 return Result<ImportSummary>.Failure(read.Error!, read.Kind);
 
-            return await ImportValidatedAsync(read.Value!, filePath, mode, progress, ct).ConfigureAwait(false);
+            return await ImportValidatedAsync(read.Value!, filePath, mode, progress, conflictResolutions: null, ct)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -185,6 +274,7 @@ public sealed class ExportService(
     public Task<Result<ImportSummary>> ImportAsync(
         BackupReview review, ImportMode mode,
         IProgress<ImportProgress>? progress = null,
+        IReadOnlyDictionary<MediaKey, MergeConflictAction>? conflictResolutions = null,
         CancellationToken ct = default)
     {
         if (review is not PreparedBackupReview prepared)
@@ -193,12 +283,14 @@ public sealed class ExportService(
                 "Backup review was not created by ExportService.", ErrorKind.BackupInvalid));
         }
 
-        return ImportValidatedAsync(prepared.Validation, prepared.FilePath, mode, progress, ct);
+        return ImportValidatedAsync(prepared.Validation, prepared.FilePath, mode, progress, conflictResolutions, ct);
     }
 
     private async Task<Result<ImportSummary>> ImportValidatedAsync(
         BackupValidation backup, string sourcePath, ImportMode mode,
-        IProgress<ImportProgress>? progress, CancellationToken ct)
+        IProgress<ImportProgress>? progress,
+        IReadOnlyDictionary<MediaKey, MergeConflictAction>? conflictResolutions,
+        CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -213,7 +305,7 @@ public sealed class ExportService(
         Result<ImportBatch> saved;
         try
         {
-            saved = await SaveItemsAsync(backup, mode, progress, ct).ConfigureAwait(false);
+            saved = await SaveItemsAsync(backup, mode, progress, conflictResolutions, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -237,9 +329,9 @@ public sealed class ExportService(
         if (batch.PendingCovers.Count == 0)
             Report(progress, ImportStage.Saving, 1, backupItems.Count, backupItems.Count);
         logger.LogInformation(
-            "Imported {Count} items ({Mode}) from {Path}; {Skipped} skipped, {CoversFailed} covers failed",
-            batch.Imported, mode, sourcePath, batch.Skipped, coversFailed);
-        return Result<ImportSummary>.Success(new ImportSummary(batch.Imported, batch.Skipped, coversFailed));
+            "Imported {Count} items ({Mode}) from {Path}; {Restored} restored, {Skipped} skipped, {CoversFailed} covers failed",
+            batch.Imported, mode, sourcePath, batch.Restored, batch.Skipped, coversFailed);
+        return Result<ImportSummary>.Success(new ImportSummary(batch.Imported, batch.Skipped, coversFailed, batch.Restored));
     }
 
     /// <summary>Reads the backup file and rejects missing, oversized, empty or too-new files.</summary>
@@ -274,7 +366,9 @@ public sealed class ExportService(
     /// they are queued on the returned batch, so no SQLite write lock is held during network calls.
     /// </summary>
     private async Task<Result<ImportBatch>> SaveItemsAsync(
-        BackupValidation backup, ImportMode mode, IProgress<ImportProgress>? progress, CancellationToken ct)
+        BackupValidation backup, ImportMode mode, IProgress<ImportProgress>? progress,
+        IReadOnlyDictionary<MediaKey, MergeConflictAction>? conflictResolutions,
+        CancellationToken ct)
     {
         var backupItems = backup.Items;
         var batch = new ImportBatch { Skipped = backup.Errors.Count + backup.DuplicateRows.Count };
@@ -342,12 +436,38 @@ public sealed class ExportService(
             {
                 if (dto.DeletedAt is not null)
                 {
-                    batch.Skipped++; // already in the local Trash; nothing to restore
+                    batch.Skipped++; // both local and backup are in the trash; preserve local
                     continue;
                 }
 
-                db.LibraryItems.Remove(trashedLocal);
-                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                // Local item is in the trash while the backup holds an active copy.
+                // Never overwrite local notes or progress without an explicit user choice.
+                var action = conflictResolutions is not null
+                    && conflictResolutions.TryGetValue(new MediaKey(dto.MalId, mediaType), out var chosen)
+                    ? chosen
+                    : MergeConflictAction.KeepLocalInTrash;
+
+                switch (action)
+                {
+                    case MergeConflictAction.KeepLocalInTrash:
+                        batch.Skipped++;
+                        continue;
+
+                    case MergeConflictAction.RestoreLocal:
+                        trashedLocal.DeletedAt = null;
+                        trashedLocal.UpdatedAt = DateTime.UtcNow;
+                        batch.Restored++;
+                        continue;
+
+                    case MergeConflictAction.UseBackup:
+                        db.LibraryItems.Remove(trashedLocal);
+                        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                        break;
+
+                    default:
+                        batch.Skipped++;
+                        continue;
+                }
             }
 
             var entity = BuildEntity(dto, mediaType, statusMap);
@@ -554,13 +674,17 @@ public sealed class ExportService(
 
     // ── Mapping ────────────────────────────────────────────────────────────────
 
+    private static int? SanitizeScore(int? score) => score is >= 1 and <= 10 ? score : null;
+
+    private static decimal? SanitizeUserRating(decimal? rating) => rating.HasValue
+        ? Math.Round(Math.Clamp(rating.Value, 0m, 10m), 1, MidpointRounding.AwayFromZero)
+        : null;
+
     private static LibraryItem BuildEntity(
         LibraryItemDto dto, MediaType mediaType, Dictionary<string, TrackingStatus> statusMap)
     {
-        var sanitizedScore = dto.Score is >= 1 and <= 10 ? dto.Score : null;
-        var sanitizedRating = dto.UserRating.HasValue
-            ? Math.Round(Math.Clamp(dto.UserRating.Value, 0m, 10m), 1, MidpointRounding.AwayFromZero)
-            : (decimal?)null;
+        var sanitizedScore = SanitizeScore(dto.Score);
+        var sanitizedRating = SanitizeUserRating(dto.UserRating);
 
         return new LibraryItem
         {

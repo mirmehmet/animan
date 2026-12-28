@@ -372,6 +372,22 @@
   <data name="Settings_ImportErrorRowField" xml:space="preserve"><value>• Satır {0}: {1}</value></data>
   <data name="Settings_ImportErrorRowGeneric" xml:space="preserve"><value>• Satır {0}: geçersiz kayıt</value></data>
   <data name="Settings_ImportErrorMore" xml:space="preserve"><value>…ve {0} geçersiz kayıt daha.</value></data>
+  <data name="Settings_ImportSummaryRestored" xml:space="preserve"><value>{0} yerel kayıt çöp kutusundan geri yüklendi.</value></data>
+  <data name="Settings_MergeConflictTitle" xml:space="preserve"><value>Birleştirme çakışmaları</value></data>
+  <data name="Settings_MergeConflictIntro" xml:space="preserve"><value>Bu kayıtlar yerel çöp kutunda bulunuyor, ancak yedekte aktif kopyaları var. Yerel notlarını ve ilerlemeni korumak için varsayılan seçim çöp kutusunda bırakmaktır:</value></data>
+  <data name="Settings_MergeConflictLegendKeep" xml:space="preserve"><value>• Çöp kutusunda koru: Yerel notlar ve ilerleme çöp kutusunda kalır.</value></data>
+  <data name="Settings_MergeConflictLegendRestore" xml:space="preserve"><value>• Yereli geri yükle: Yerel notlar ve ilerleme korunur, kayıt yeniden aktif olur.</value></data>
+  <data name="Settings_MergeConflictLegendBackup" xml:space="preserve"><value>• Yedekten al: Çöp kutusundaki yerel notlar ve ilerleme silinir, yedekteki kopya yüklenir.</value></data>
+  <data name="Settings_MergeConflictApplyButton" xml:space="preserve"><value>Seçimi uygula</value></data>
+  <data name="Settings_MergeConflictActionKeep" xml:space="preserve"><value>Çöp kutusunda koru (yerel veriyi koru)</value></data>
+  <data name="Settings_MergeConflictActionRestore" xml:space="preserve"><value>Yereli geri yükle (yerel veriyi koru)</value></data>
+  <data name="Settings_MergeConflictActionUseBackup" xml:space="preserve"><value>Yedekten al (yerel veriyi değiştirir)</value></data>
+  <data name="Settings_MergeConflictLocalAnime" xml:space="preserve"><value>Yerel (çöp kutusu): {0} izlenen bölüm · {1} not</value></data>
+  <data name="Settings_MergeConflictLocalManga" xml:space="preserve"><value>Yerel (çöp kutusu): {0} okunan bölüm · {1} not</value></data>
+  <data name="Settings_MergeConflictBackupAnime" xml:space="preserve"><value>Yedek (aktif): {0} izlenen bölüm · {1} not</value></data>
+  <data name="Settings_MergeConflictBackupManga" xml:space="preserve"><value>Yedek (aktif): {0} okunan bölüm · {1} not</value></data>
+  <data name="Settings_MergeConflictRatingPart" xml:space="preserve"><value> · Puan {0:0.#}</value></data>
+  <data name="Settings_MergeConflictUpdatedPart" xml:space="preserve"><value> · Güncelleme {0}</value></data>
   <data name="Notify_ImportRunningTitle" xml:space="preserve"><value>İçe aktarma sürüyor</value></data>
   <data name="Notify_ImportRunningMessage" xml:space="preserve"><value>Pencereyi işlem bitince kapatabilirsin.</value></data>
   <data name="Error_RecoveryBackupFailed" xml:space="preserve"><value>Kurtarma yedeği oluşturulamadı veya doğrulanamadı. Kütüphane değiştirilmeden işlem durduruldu. Disk alanını ve yedek klasörünün yazma izinlerini kontrol et.</value></data>

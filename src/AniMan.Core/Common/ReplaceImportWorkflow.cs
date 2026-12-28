@@ -49,12 +49,24 @@ public interface IReplaceImportPrompts
 /// </summary>
 public static class ReplaceImportWorkflow
 {
-    public static async Task<ReplaceImportResult> ExecuteAsync(
+    public static Task<ReplaceImportResult> ExecuteAsync(
         string filePath,
         IExportService exportService,
         ITrackingService trackingService,
         IReplaceImportPrompts prompts,
         Func<BackupReview, ImportMode, CancellationToken, Task<Result<ImportSummary>>> runImport,
+        CancellationToken ct = default) =>
+        ExecuteAsync(
+            filePath, exportService, trackingService, prompts, mergePrompts: null,
+            (review, mode, _, token) => runImport(review, mode, token), ct);
+
+    public static async Task<ReplaceImportResult> ExecuteAsync(
+        string filePath,
+        IExportService exportService,
+        ITrackingService trackingService,
+        IReplaceImportPrompts prompts,
+        IMergeImportPrompts? mergePrompts,
+        Func<BackupReview, ImportMode, IReadOnlyDictionary<MediaKey, MergeConflictAction>?, CancellationToken, Task<Result<ImportSummary>>> runImport,
         CancellationToken ct = default)
     {
         // Keep SynchronizationContext across awaits: prompts and runImport interact with UI state.
@@ -76,7 +88,21 @@ public static class ReplaceImportWorkflow
             if (!mergeChosen)
                 return ReplaceImportResult.Cancelled();
 
-            var merged = await runImport(review, ImportMode.Merge, ct);
+            if (mergePrompts is not null)
+            {
+                var resolvedMerge = await MergeImportWorkflow.ExecuteReviewedAsync(
+                    review, exportService, mergePrompts,
+                    (r, resolutions, token) => runImport(r, ImportMode.Merge, resolutions, token), ct);
+
+                return resolvedMerge.Outcome switch
+                {
+                    MergeImportOutcome.Completed => ReplaceImportResult.Completed(ImportMode.Merge, resolvedMerge.Summary!),
+                    MergeImportOutcome.Cancelled => ReplaceImportResult.Cancelled(),
+                    _ => ReplaceImportResult.Failed(resolvedMerge.ErrorKind, resolvedMerge.InvalidReview)
+                };
+            }
+
+            var merged = await runImport(review, ImportMode.Merge, null, ct);
             return merged.IsSuccess
                 ? ReplaceImportResult.Completed(ImportMode.Merge, merged.Value!)
                 : ReplaceImportResult.Failed(merged.Kind);
@@ -92,7 +118,7 @@ public static class ReplaceImportWorkflow
         if (!confirmed)
             return ReplaceImportResult.Cancelled();
 
-        var replaced = await runImport(review, ImportMode.Overwrite, ct);
+        var replaced = await runImport(review, ImportMode.Overwrite, null, ct);
         return replaced.IsSuccess
             ? ReplaceImportResult.Completed(ImportMode.Overwrite, replaced.Value!)
             : ReplaceImportResult.Failed(replaced.Kind);

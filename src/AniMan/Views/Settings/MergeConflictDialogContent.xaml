@@ -1,0 +1,61 @@
+<UserControl x:Class="AniMan.Views.Settings.MergeConflictDialogContent"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:AniMan.Localization"
+             MinWidth="420"
+             MaxWidth="540">
+    <StackPanel>
+        <TextBlock Text="{loc:Loc Settings_MergeConflictIntro}"
+                   TextWrapping="Wrap"
+                   Margin="0,0,0,8"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+
+        <StackPanel Margin="0,0,0,12">
+            <TextBlock Text="{loc:Loc Settings_MergeConflictLegendKeep}"
+                       TextWrapping="Wrap" FontSize="12" Margin="0,0,0,2"
+                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+            <TextBlock Text="{loc:Loc Settings_MergeConflictLegendRestore}"
+                       TextWrapping="Wrap" FontSize="12" Margin="0,0,0,2"
+                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+            <TextBlock Text="{loc:Loc Settings_MergeConflictLegendBackup}"
+                       TextWrapping="Wrap" FontSize="12"
+                       Foreground="{DynamicResource SystemFillColorCautionBrush}"/>
+        </StackPanel>
+
+        <ScrollViewer MaxHeight="280" VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="ConflictList">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="10,8"
+                                Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Header}"
+                                           FontWeight="SemiBold"
+                                           FontSize="13"
+                                           TextWrapping="Wrap"
+                                           Margin="0,0,0,4"/>
+                                <TextBlock Text="{Binding LocalSummary}"
+                                           FontSize="12"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="{Binding BackupSummary}"
+                                           FontSize="12"
+                                           TextWrapping="Wrap"
+                                           Margin="0,2,0,8"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <ComboBox ItemsSource="{Binding Options}"
+                                          SelectedItem="{Binding SelectedOption, Mode=TwoWay}"
+                                          DisplayMemberPath="Label"
+                                          HorizontalAlignment="Stretch"/>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </StackPanel>
+</UserControl>

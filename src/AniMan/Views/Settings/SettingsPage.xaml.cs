@@ -142,8 +142,9 @@ public partial class SettingsPage : UserControl
                 var outcome = await _viewModel.RunSafeReplaceImportAsync(
                     dlg.FileName,
                     new ReplacePrompts(this),
-                    (review, chosenMode, ct) => RunImportWithProgressAsync(
-                        progress => _viewModel.ImportAsync(review, chosenMode, progress, ct)));
+                    new MergePrompts(this),
+                    (review, chosenMode, resolutions, ct) => RunImportWithProgressAsync(
+                        progress => _viewModel.ImportAsync(review, chosenMode, progress, resolutions, ct)));
 
                 if (outcome.Outcome == ReplaceImportOutcome.Cancelled)
                     return;
@@ -161,18 +162,25 @@ public partial class SettingsPage : UserControl
             }
             else
             {
-                var result = await RunImportWithProgressAsync(
-                    progress => _viewModel.ImportAsync(dlg.FileName, mode.Value, progress));
+                var outcome = await _viewModel.RunSafeMergeImportAsync(
+                    dlg.FileName,
+                    new MergePrompts(this),
+                    (review, resolutions, ct) => RunImportWithProgressAsync(
+                        progress => _viewModel.ImportAsync(review, ImportMode.Merge, progress, resolutions, ct)));
 
-                if (!result.IsSuccess)
+                if (outcome.Outcome == MergeImportOutcome.Cancelled)
+                    return;
+
+                if (outcome.Outcome == MergeImportOutcome.Failed)
                 {
-                    await ShowMessageAsync(
-                        LocalizationManager.Get("Settings_ImportErrorTitle"),
-                        ErrorText.For(result.Kind));
+                    var message = outcome.InvalidReview is { HasErrors: true } invalidReview
+                        ? BuildAllInvalidBackupMessage(invalidReview)
+                        : ErrorText.For(outcome.ErrorKind);
+                    await ShowMessageAsync(LocalizationManager.Get("Settings_ImportErrorTitle"), message);
                     return;
                 }
 
-                summary = result.Value!;
+                summary = outcome.Summary!;
             }
 
             await ShowMessageAsync(
@@ -233,6 +241,8 @@ public partial class SettingsPage : UserControl
         {
             string.Format(LocalizationManager.Culture, LocalizationManager.Get("Settings_ImportSummaryImported"), summary.Imported)
         };
+        if (summary.Restored > 0)
+            lines.Add(string.Format(LocalizationManager.Culture, LocalizationManager.Get("Settings_ImportSummaryRestored"), summary.Restored));
         if (summary.Skipped > 0)
             lines.Add(string.Format(LocalizationManager.Culture, LocalizationManager.Get("Settings_ImportSummarySkipped"), summary.Skipped));
         if (summary.CoversFailed > 0)
@@ -244,6 +254,20 @@ public partial class SettingsPage : UserControl
         lines.Add(string.Empty);
         lines.Add(LocalizationManager.Get("Settings_ImportRestartContent"));
         return string.Join(Environment.NewLine, lines);
+    }
+
+    private sealed class MergePrompts(SettingsPage page) : IMergeImportPrompts
+    {
+        public async Task<IReadOnlyDictionary<MediaKey, MergeConflictAction>?> ResolveConflictsAsync(
+            IReadOnlyList<MergeConflict> conflicts)
+        {
+            var content = new MergeConflictDialogContent(conflicts);
+            var confirmed = await page._dialogs.ConfirmAsync(
+                LocalizationManager.Get("Settings_MergeConflictTitle"),
+                content,
+                LocalizationManager.Get("Settings_MergeConflictApplyButton"));
+            return confirmed ? content.GetSelections() : null;
+        }
     }
 
     private sealed class ReplacePrompts(SettingsPage page) : IReplaceImportPrompts
