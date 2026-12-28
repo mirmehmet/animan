@@ -1,3 +1,4 @@
+using Wpf.Ui;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -30,14 +31,21 @@ public sealed partial class LibraryLayoutViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CardWidth), nameof(CoverHeight), nameof(Detail))]
     private double _sizeStep = CardSizes.DefaultStep;
 
-    public LibraryLayoutViewModel(ISettingsService settings)
+    private readonly ISnackbarService _snackbar;
+
+    internal void SaveSort(string key, LibrarySort sort) =>
+        _settings.SaveInBackground(key, sort.ToString(), _snackbar, "Notify_SortSaveFailed");
+
+    public LibraryLayoutViewModel(ISettingsService settings, ISnackbarService snackbar)
     {
         _settings = settings;
+        _snackbar = snackbar;
         _reloadTimer = new DispatcherTimer { Interval = ReloadDelay };
         _reloadTimer.Tick += (_, _) =>
         {
             _reloadTimer.Stop();
-            _settings.SaveInBackground(SettingKey, Step.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            _settings.SaveInBackground(SettingKey, Step.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                _snackbar, "Notify_CardSizeSaveFailed");
 
             var width = CoverDecodeWidth;
             if (width == _lastDecodeWidth) return;

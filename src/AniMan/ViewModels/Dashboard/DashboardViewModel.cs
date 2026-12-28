@@ -1,6 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Net.Http;
-using AniMan.Core.Domain;
+using AniMan.Core.Library;
 using AniMan.Core.Domain.Enums;
 using AniMan.Core.Interfaces;
 using AniMan.Localization;
@@ -19,6 +19,12 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
     private readonly ICatalogService _catalog;
     private readonly IHttpClientFactory _httpClientFactory;
     private CancellationTokenSource? _seasonCoverCts;
+
+    private readonly DashboardSnapshot _snapshot = new();
+    private int _librarySequence;
+    [ObservableProperty] private string? _libraryErrorMessage;
+    public bool HasLibraryData => _snapshot.HasData;
+    public bool ShowEmptyLibrary => HasLibraryData && LibraryErrorMessage is null && !HasContinueItems;
 
     [ObservableProperty] private int _totalAnime;
     [ObservableProperty] private int _totalManga;
@@ -142,54 +148,45 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Builds the counters and "continue" rows; skipped while the library is unchanged since the last visit.</summary>
+    [RelayCommand]
     private async Task LoadLibraryAsync()
     {
         var version = _libraryVersion.Current;
         if (version == _loadedLibraryVersion) return;
 
+        var sequence = ++_librarySequence;
         IsLoadingLibrary = true;
         try
         {
             var animeResult = await _tracking.GetLibraryOverviewAsync(MediaType.Anime);
             var mangaResult = await _tracking.GetLibraryOverviewAsync(MediaType.Manga);
 
-            // A failed read is retried on the next visit rather than remembered as "empty".
-            if (animeResult.IsSuccess && mangaResult.IsSuccess)
-                _loadedLibraryVersion = version;
+            if (sequence != _librarySequence) return;
 
-            var animeItems = animeResult.IsSuccess ? animeResult.Value!.Select(o => o.Item).ToList() : [];
-            var mangaItems = mangaResult.IsSuccess ? mangaResult.Value!.Select(o => o.Item).ToList() : [];
+            var result = _snapshot.Update(animeResult, mangaResult);
+            if (!result.IsSuccess)
+            {
+                LibraryErrorMessage = ErrorText.For(result.Kind);
+                return;
+            }
 
-            TotalAnime = animeItems.Count;
-            TotalManga = mangaItems.Count;
-            WatchingCount = animeItems.Count(i => i.StatusId == TrackingStatusIds.Watching)
-                + mangaItems.Count(i => i.StatusId == TrackingStatusIds.Reading);
-            CompletedCount = animeItems.Count(i => i.StatusId == TrackingStatusIds.Completed)
-                + mangaItems.Count(i => i.StatusId == TrackingStatusIds.Completed);
+            LibraryErrorMessage = null;
+            _loadedLibraryVersion = version;
+            TotalAnime = _snapshot.TotalAnime;
+            TotalManga = _snapshot.TotalManga;
+            WatchingCount = _snapshot.WatchingCount;
+            CompletedCount = _snapshot.CompletedCount;
 
-            var watchingAnime = animeItems
-                .Where(i => i.StatusId == TrackingStatusIds.Watching)
-                .Select(i => new LibraryItemSummary
-                {
-                    Id = i.Id,
-                    Title = i.Snapshot?.Title ?? LocalizationManager.Get("Library_NoTitle"),
-                    CoverLocalPath = i.Snapshot?.CoverLocalPath,
-                    MediaType = i.MediaType
-                })
-                .Take(10)
-                .ToList();
+            static LibraryItemSummary ToSummary(Core.Domain.Models.LibraryItem item) => new()
+            {
+                Id = item.Id,
+                Title = item.Snapshot?.Title ?? LocalizationManager.Get("Library_NoTitle"),
+                CoverLocalPath = item.Snapshot?.CoverLocalPath,
+                MediaType = item.MediaType
+            };
 
-            var readingManga = mangaItems
-                .Where(i => i.StatusId == TrackingStatusIds.Reading)
-                .Select(i => new LibraryItemSummary
-                {
-                    Id = i.Id,
-                    Title = i.Snapshot?.Title ?? LocalizationManager.Get("Library_NoTitle"),
-                    CoverLocalPath = i.Snapshot?.CoverLocalPath,
-                    MediaType = i.MediaType
-                })
-                .Take(10)
-                .ToList();
+            var watchingAnime = _snapshot.Watching.Select(ToSummary).ToList();
+            var readingManga = _snapshot.Reading.Select(ToSummary).ToList();
 
             foreach (var item in watchingAnime) item.LoadCoverImage();
             foreach (var item in readingManga) item.LoadCoverImage();
@@ -203,7 +200,15 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(HeroItem));
             OnPropertyChanged(nameof(HeroBadgeText));
         }
-        finally { IsLoadingLibrary = false; }
+        finally
+        {
+            if (sequence == _librarySequence)
+            {
+                IsLoadingLibrary = false;
+                OnPropertyChanged(nameof(HasLibraryData));
+                OnPropertyChanged(nameof(ShowEmptyLibrary));
+            }
+        }
     }
 
     partial void OnSeasonErrorMessageChanged(string? value) =>

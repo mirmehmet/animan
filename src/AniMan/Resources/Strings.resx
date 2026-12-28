@@ -416,4 +416,11 @@
   <data name="Notify_ImportRunningMessage" xml:space="preserve"><value>You can close the window once it has finished.</value></data>
   <data name="Error_RecoveryBackupFailed" xml:space="preserve"><value>The recovery backup could not be created or verified. The operation stopped before changing your library. Check available disk space and write permissions for the backup folder.</value></data>
   <data name="App_LibraryUpdateFailed" xml:space="preserve"><value>The library update failed. AniMan will close. The database was not automatically restored.&#10;&#10;Copy the verified pre-update backup to another folder. Keep your existing library.db file.&#10;&#10;{0}</value></data>
+  <data name="Notify_ThemeSaveFailed" xml:space="preserve"><value>Could not save the theme</value></data>
+  <data name="Notify_LanguageSaveFailed" xml:space="preserve"><value>Could not save the language</value></data>
+  <data name="Notify_StartupPageSaveFailed" xml:space="preserve"><value>Could not save the startup page</value></data>
+  <data name="Notify_FontSaveFailed" xml:space="preserve"><value>Could not save the font</value></data>
+  <data name="Notify_SortSaveFailed" xml:space="preserve"><value>Could not save the sort order</value></data>
+  <data name="Notify_CardSizeSaveFailed" xml:space="preserve"><value>Could not save the cover size</value></data>
+  <data name="Settings_TrashLoadFailed" xml:space="preserve"><value>Could not load the trash</value></data>
 </root>

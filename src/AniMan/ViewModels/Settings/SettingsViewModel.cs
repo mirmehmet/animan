@@ -9,6 +9,7 @@ using AniMan.Theming;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
+using Wpf.Ui;
 
 namespace AniMan.ViewModels.Settings;
 
@@ -19,9 +20,13 @@ public partial class SettingsViewModel(
     ITrackingService trackingService,
     IDataManagementService dataManagementService,
     IExportService exportService,
+    ISnackbarService snackbar,
     ILogger<SettingsViewModel> logger) : ObservableObject
 {
     private bool _initialized;
+    private bool _restoringSelection;
+    private LanguageOption? _savedLanguage;
+    private StartupPageOption? _savedStartupPage;
 
     public event EventHandler? LanguageChangeRequiresRestart;
 
@@ -86,7 +91,14 @@ public partial class SettingsViewModel(
     // ── Trash ─────────────────────────────────────────────────────────────────
 
     [ObservableProperty] private ObservableCollection<LibraryItem> _trashItems = [];
-    [ObservableProperty] private bool _isTrashLoading;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTrashEmpty), nameof(CanManageTrash))]
+    private bool _isTrashLoading;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTrashEmpty), nameof(CanManageTrash))]
+    private string? _trashErrorMessage;
+    [NotifyPropertyChangedFor(nameof(IsTrashEmpty), nameof(CanManageTrash))]
+    [ObservableProperty] private bool _hasLoadedTrash;
+    public bool CanManageTrash => HasLoadedTrash && !IsTrashLoading && TrashErrorMessage is null;
+    public bool IsTrashEmpty => CanManageTrash && !HasTrashItems;
     [ObservableProperty] private DateTime? _trashImportProtectedUntil;
 
     public bool HasTrashItems => TrashItems.Count > 0;
@@ -108,6 +120,8 @@ public partial class SettingsViewModel(
             SelectedStartupPageOption = StartupPageOptions.FirstOrDefault(
                 o => string.Equals(o.Key, startupKey, StringComparison.OrdinalIgnoreCase)) ?? StartupPageOptions[0];
 
+            _savedLanguage = SelectedLanguage;
+            _savedStartupPage = SelectedStartupPageOption;
             SelectedFont = await settingsService.GetFontAsync();
 
             await RefreshLastBackupAsync();
@@ -155,41 +169,57 @@ public partial class SettingsViewModel(
         }
         catch (Exception ex)
         {
-            // Like the font and language settings: log it; the theme still applies for this session.
             logger.LogError(ex, "Failed to apply or save theme {Mode}", mode);
+            snackbar.ShowFailure("Notify_ThemeSaveFailed", ErrorKind.LocalData);
         }
     }
 
-    // async void semantics below: a failed settings write must be logged, never
-    // allowed to escape to the dispatcher.
+    // Restore failed selections without starting another write.
     async partial void OnSelectedLanguageChanged(LanguageOption? value)
     {
-        if (!_initialized || value is null) return;
+        if (!_initialized || _restoringSelection || value is null) return;
         try
         {
-            var current = await settingsService.GetLanguageAsync();
-            if (current == value.Code) return;
             await settingsService.SetLanguageAsync(value.Code);
-            LanguageChangeRequiresRestart?.Invoke(this, EventArgs.Empty);
+            _savedLanguage = value;
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to save language setting");
+            snackbar.ShowFailure("Notify_LanguageSaveFailed", ErrorKind.LocalData);
+            if (SelectedLanguage == value)
+            {
+                _restoringSelection = true;
+                try { SelectedLanguage = _savedLanguage; }
+                finally { _restoringSelection = false; }
+            }
+            return;
         }
+
+        if (SelectedLanguage == value)
+            LanguageChangeRequiresRestart?.Invoke(this, EventArgs.Empty);
     }
 
     // ── Startup page ──────────────────────────────────────────────────────────
 
     async partial void OnSelectedStartupPageOptionChanged(StartupPageOption? value)
     {
-        if (!_initialized || value is null) return;
+        if (!_initialized || _restoringSelection || value is null) return;
         try
         {
             await settingsService.SetStartupPageAsync(value.Key);
+            _savedStartupPage = value;
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to save startup page setting");
+            snackbar.ShowFailure("Notify_StartupPageSaveFailed", ErrorKind.LocalData);
+            if (SelectedStartupPageOption == value)
+            {
+                _restoringSelection = true;
+                try { SelectedStartupPageOption = _savedStartupPage; }
+                finally { _restoringSelection = false; }
+            }
         }
     }
 
@@ -204,6 +234,7 @@ public partial class SettingsViewModel(
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to save font setting");
+            snackbar.ShowFailure("Notify_FontSaveFailed", ErrorKind.LocalData);
         }
     }
 
@@ -255,9 +286,12 @@ public partial class SettingsViewModel(
 
     // ── Trash management ─────────────────────────────────────────────────────
 
+    [RelayCommand]
     private async Task LoadTrashAsync()
     {
+        if (IsTrashLoading) return;
         IsTrashLoading = true;
+        TrashErrorMessage = null;
         try
         {
             var hold = await settingsService.GetAsync(SettingKeys.TrashImportProtectedUntil);
@@ -267,8 +301,14 @@ public partial class SettingsViewModel(
                 : null;
 
             var result = await trackingService.GetTrashAsync();
-            if (result.IsSuccess)
-                TrashItems = new ObservableCollection<LibraryItem>(result.Value!);
+            if (!result.IsSuccess)
+            {
+                TrashErrorMessage = ErrorText.For(result.Kind);
+                return;
+            }
+
+            TrashItems = new ObservableCollection<LibraryItem>(result.Value!);
+            HasLoadedTrash = true;
         }
         finally { IsTrashLoading = false; }
     }
@@ -284,6 +324,7 @@ public partial class SettingsViewModel(
         {
             TrashItems.Remove(item);
             OnPropertyChanged(nameof(HasTrashItems));
+            OnPropertyChanged(nameof(IsTrashEmpty));
         }
         else
         {
@@ -296,9 +337,12 @@ public partial class SettingsViewModel(
         var result = await trackingService.EmptyTrashAsync();
         if (result.IsSuccess)
         {
+            TrashErrorMessage = null;
+            HasLoadedTrash = true;
             TrashItems.Clear();
             TrashImportProtectedUntil = null;
             OnPropertyChanged(nameof(HasTrashItems));
+            OnPropertyChanged(nameof(IsTrashEmpty));
         }
         return result;
     }
@@ -317,9 +361,12 @@ public partial class SettingsViewModel(
         var result = await dataManagementService.ResetAllDataAsync(new ResetOptions(deleteRecoveryBackups), ct);
         if (result.IsSuccess)
         {
+            TrashErrorMessage = null;
+            HasLoadedTrash = true;
             TrashItems.Clear();
             TrashImportProtectedUntil = null;
             OnPropertyChanged(nameof(HasTrashItems));
+            OnPropertyChanged(nameof(IsTrashEmpty));
         }
         await RefreshLastBackupAsync(); // the reset clears the stored backup time
         return result;

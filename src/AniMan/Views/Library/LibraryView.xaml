@@ -18,6 +18,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
@@ -117,20 +118,19 @@
         <ProgressBar Grid.Row="3" IsIndeterminate="True" Height="2"
                      Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
+        <ctrl:ErrorStateControl Grid.Row="4"
+                                Title="{loc:Loc Library_ErrorTitle}"
+                                ErrorMessage="{Binding LoadErrorMessage}"
+                                RetryCommand="{Binding LoadCommand}"/>
+
         <!-- Content -->
-        <Grid Grid.Row="4">
+        <Grid Grid.Row="5">
             <!-- Empty state -->
             <ctrl:EmptyStateControl
                 Icon="{Binding EmptyIcon}"
                 Title="{loc:Loc Library_EmptyTitle}"
                 Subtitle="{loc:Loc Library_EmptyMessage}"
                 Visibility="{Binding IsEmptyLibrary, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-
-            <!-- Load failure: shown only when nothing could be loaded -->
-            <ctrl:ErrorStateControl
-                Title="{loc:Loc Library_ErrorTitle}"
-                ErrorMessage="{Binding LoadErrorMessage}"
-                RetryCommand="{Binding LoadCommand}"/>
 
             <!-- No search/filter matches state -->
             <ctrl:EmptyStateControl

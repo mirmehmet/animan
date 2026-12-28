@@ -123,7 +123,7 @@ public abstract partial class LibraryViewModelBase : ObservableObject
 
     public bool HasTotalItems => _allItems.Count > 0;
     public bool IsEmptyLibrary => !IsLoading && _allItems.Count == 0 && LoadErrorMessage is null;
-    public bool IsNoResults => !IsLoading && _allItems.Count > 0 && Items.Count == 0;
+    public bool IsNoResults => !IsLoading && LoadErrorMessage is null && _allItems.Count > 0 && Items.Count == 0;
     // Not hidden while a reload runs: the previous list stays on screen (and keeps its scroll
     // position) until the new one is ready.
     public bool HasContent => Items.Count > 0;
@@ -256,9 +256,7 @@ public abstract partial class LibraryViewModelBase : ObservableObject
 
             if (!result.IsSuccess)
             {
-                // An error screen only when there is nothing to show: a failed reload keeps
-                // the list from the previous load on screen instead of hiding it.
-                LoadErrorMessage = _allItems.Count == 0 ? ErrorText.For(result.Kind) : null;
+                LoadErrorMessage = ErrorText.For(result.Kind);
                 return;
             }
 
@@ -361,7 +359,7 @@ public abstract partial class LibraryViewModelBase : ObservableObject
     {
         ApplyFilter();
         if (_sortLoaded)
-            _settings.SaveInBackground(SortSettingKey, value.ToString());
+            Layout.SaveSort(SortSettingKey, value);
     }
 
     partial void OnYearFromChanged(int value) => OnFilterChanged();

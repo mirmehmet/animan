@@ -416,4 +416,11 @@
   <data name="Notify_ImportRunningMessage" xml:space="preserve"><value>Pencereyi işlem bitince kapatabilirsin.</value></data>
   <data name="Error_RecoveryBackupFailed" xml:space="preserve"><value>Kurtarma yedeği oluşturulamadı veya doğrulanamadı. Kütüphane değiştirilmeden işlem durduruldu. Disk alanını ve yedek klasörünün yazma izinlerini kontrol et.</value></data>
   <data name="App_LibraryUpdateFailed" xml:space="preserve"><value>Kütüphane güncellenemedi. AniMan kapanacak. Veritabanı otomatik olarak geri yüklenmedi.&#10;&#10;Güncelleme öncesi doğrulanan yedek dosyasını başka bir klasöre kopyala. Mevcut library.db dosyasını silme.&#10;&#10;{0}</value></data>
+  <data name="Notify_ThemeSaveFailed" xml:space="preserve"><value>Tema kaydedilemedi</value></data>
+  <data name="Notify_LanguageSaveFailed" xml:space="preserve"><value>Dil kaydedilemedi</value></data>
+  <data name="Notify_StartupPageSaveFailed" xml:space="preserve"><value>Başlangıç sayfası kaydedilemedi</value></data>
+  <data name="Notify_FontSaveFailed" xml:space="preserve"><value>Yazı tipi kaydedilemedi</value></data>
+  <data name="Notify_SortSaveFailed" xml:space="preserve"><value>Sıralama kaydedilemedi</value></data>
+  <data name="Notify_CardSizeSaveFailed" xml:space="preserve"><value>Kapak boyutu kaydedilemedi</value></data>
+  <data name="Settings_TrashLoadFailed" xml:space="preserve"><value>Çöp kutusu yüklenemedi</value></data>
 </root>
