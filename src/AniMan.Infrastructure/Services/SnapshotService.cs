@@ -17,6 +17,19 @@ public sealed class SnapshotService(
     CoverStore coverStore,
     ILogger<SnapshotService> logger) : ISnapshotService
 {
+    private readonly TimeProvider _time = TimeProvider.System;
+
+    internal SnapshotService(
+        IDbContextFactory<LibraryDbContext> libraryFactory,
+        IDbContextFactory<CatalogDbContext> catalogFactory,
+        ICatalogService catalogService,
+        CoverStore coverStore,
+        ILogger<SnapshotService> logger,
+        TimeProvider time) : this(libraryFactory, catalogFactory, catalogService, coverStore, logger)
+    {
+        _time = time;
+    }
+
     public async Task<Result<LibraryItem>> SnapshotAsync(
         int malId, MediaType mediaType, int statusId, CancellationToken ct = default)
     {
@@ -44,29 +57,29 @@ public sealed class SnapshotService(
             snapshot.CoverLocalPath = await ResolveCoverAsync(
                 malId, mediaType, coverUrl, existing?.Snapshot?.CoverLocalPath, ct).ConfigureAwait(false);
             snapshot.CoverOriginalUrl = coverUrl;
-            snapshot.SnapshotAt = DateTime.UtcNow;
+            snapshot.SnapshotAt = _time.GetUtcNow().UtcDateTime;
 
-            var today = DateOnly.FromDateTime(DateTime.Now);
-            var isStartedStatus = statusId is TrackingStatusIds.Watching or TrackingStatusIds.Reading;
-            var isCompletedStatus = statusId == TrackingStatusIds.Completed;
+            var nowUtc = _time.GetUtcNow().UtcDateTime;
+            var today = DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
 
             if (existing is not null)
             {
-                RestoreFromTrash(db, existing, snapshot, statusId, isStartedStatus ? today : null, isCompletedStatus ? today : null);
+                RestoreFromTrash(db, existing, snapshot, statusId, today, nowUtc);
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 logger.LogInformation("Restored trashed {Type} {MalId} → LibraryItem {Id}", mediaType, malId, existing.Id);
                 return Result<LibraryItem>.Success(existing);
             }
 
+            var dates = TrackingRules.ResolveDatesForStatus(null, null, statusId, today);
             var item = new LibraryItem
             {
                 MalId = malId,
                 MediaType = mediaType,
                 StatusId = statusId,
-                StartedAt = isStartedStatus ? today : null,
-                CompletedAt = isCompletedStatus ? today : null,
-                AddedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow,
+                StartedAt = dates.StartedAt,
+                CompletedAt = dates.CompletedAt,
+                AddedAt = nowUtc,
+                UpdatedAt = nowUtc,
                 Snapshot = snapshot
             };
 
@@ -87,17 +100,19 @@ public sealed class SnapshotService(
 
     /// <summary>
     /// Brings a trashed item back with refreshed metadata, keeping all watched episodes, read
-    /// chapters, ratings and notes. Start/completion dates are only filled when still empty.
+    /// chapters, ratings and notes. Start/completion dates follow <see cref="TrackingRules"/>
+    /// so existing dates are preserved and only missing valid dates are filled.
     /// </summary>
     private static void RestoreFromTrash(
         LibraryDbContext db, LibraryItem existing, MediaSnapshot snapshot, int statusId,
-        DateOnly? startedAt, DateOnly? completedAt)
+        DateOnly today, DateTime nowUtc)
     {
+        var dates = TrackingRules.ResolveDatesForStatus(existing.StartedAt, existing.CompletedAt, statusId, today);
         existing.DeletedAt = null;
         existing.StatusId = statusId;
-        existing.UpdatedAt = DateTime.UtcNow;
-        existing.StartedAt ??= startedAt;
-        existing.CompletedAt ??= completedAt;
+        existing.UpdatedAt = nowUtc;
+        existing.StartedAt = dates.StartedAt;
+        existing.CompletedAt = dates.CompletedAt;
 
         snapshot.LibraryItemId = existing.Id;
         if (existing.Snapshot is null)

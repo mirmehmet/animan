@@ -53,7 +53,9 @@ public class TrackingServiceTests : IDisposable
         _db.SaveChanges();
     }
 
-    private TrackingService Create() => new(_factory, NullLogger<TrackingService>.Instance, TestDoubles.UnusedCoverStore.Create());
+    private TrackingService Create(TimeProvider? time = null) => time is null
+        ? new(_factory, NullLogger<TrackingService>.Instance, TestDoubles.UnusedCoverStore.Create())
+        : new(_factory, NullLogger<TrackingService>.Instance, TestDoubles.UnusedCoverStore.Create(), time);
 
     [Fact]
     public async Task SetEpisodeWatched_Unwatched_CreatesWatchedRow()
@@ -354,6 +356,111 @@ public class TrackingServiceTests : IDisposable
         var item = (await svc.GetItemAsync(1)).Value!;
         item.UserRating.Should().Be(0.0m);
         AniMan.Core.Common.RatingParser.EffectiveRating(item.UserRating, item.Score).Should().Be(0.0m);
+    }
+
+    [Fact]
+    public async Task AutoComplete_MissingEpisodesWithExtraMarksAboveTotal_NeverFalsePositives_SingleAndBulkAgree()
+    {
+        var svc = Create();
+
+        // 12-episode anime: mark 1..10, plus detached 13 and 14 (12 watched rows == total 12, missing 11 and 12).
+        await svc.MarkUpToHereAsync(1, 10);
+        (await svc.SetEpisodeWatchedAsync(1, 13, true)).Value!.AutoCompleteNeeded.Should().BeFalse();
+        var twelfthRow = await svc.SetEpisodeWatchedAsync(1, 14, true);
+
+        twelfthRow.IsSuccess.Should().BeTrue();
+        twelfthRow.Value!.AutoCompleteNeeded.Should().BeFalse("episodes 11 and 12 are still missing");
+
+        // Marking 11 still leaves 12 missing.
+        (await svc.SetEpisodeWatchedAsync(1, 11, true)).Value!.AutoCompleteNeeded.Should().BeFalse();
+
+        // Marking 12 completes 1..12 for the first time -> prompts once.
+        (await svc.SetEpisodeWatchedAsync(1, 12, true)).Value!.AutoCompleteNeeded.Should().BeTrue();
+
+        // Unmarking extra episode 14 or rolling back to 12 must NOT re-prompt: 1..12 were already complete.
+        (await svc.SetEpisodeWatchedAsync(1, 14, false)).Value!.AutoCompleteNeeded.Should().BeFalse();
+        (await svc.MarkUpToHereAsync(1, 12)).Value!.AutoCompleteNeeded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AutoComplete_AlreadyCompletedOrUnknownTotal_NeverPrompts_ForSingleOrBulk()
+    {
+        var svc = Create();
+
+        // Item 1 marked Completed upfront: finishing episodes via single or bulk never re-prompts.
+        await svc.UpdateStatusAsync(1, AniMan.Core.Domain.TrackingStatusIds.Completed);
+        (await svc.MarkUpToHereAsync(1, 11)).Value!.AutoCompleteNeeded.Should().BeFalse();
+        (await svc.SetEpisodeWatchedAsync(1, 12, true)).Value!.AutoCompleteNeeded.Should().BeFalse();
+
+        // Item 2 with TotalChapters = 0 (uncertain/unknown total): neither bulk nor single ever prompts.
+        using (var db = _factory.CreateDbContext())
+        {
+            db.Snapshots.Single(s => s.LibraryItemId == 2).TotalChapters = 0;
+            db.SaveChanges();
+        }
+        (await svc.MarkChaptersUpToAsync(2, 9)).Value!.AutoCompleteNeeded.Should().BeFalse();
+        (await svc.SetChapterReadAsync(2, 10, true)).Value!.AutoCompleteNeeded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task TrackingDates_PreserveExistingDates_AvoidInversion_AndSkipNoOpStatusSaves()
+    {
+        var clock = new TestDoubles.FakeTimeProvider();
+        var day1 = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+        var svc = Create(clock);
+
+        // First progress sets StartedAt once.
+        await svc.SetEpisodeWatchedAsync(1, 1, true);
+        (await svc.GetItemAsync(1)).Value!.StartedAt.Should().Be(day1);
+
+        // Moving through statuses days later preserves original StartedAt and sets CompletedAt once.
+        clock.Advance(TimeSpan.FromDays(10));
+        var day11 = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+        await svc.UpdateStatusAsync(1, AniMan.Core.Domain.TrackingStatusIds.Completed);
+        var completed = (await svc.GetItemAsync(1)).Value!;
+        completed.StartedAt.Should().Be(day1);
+        completed.CompletedAt.Should().Be(day11);
+
+        var updatedBeforeNoOp = completed.UpdatedAt;
+        clock.Advance(TimeSpan.FromDays(5));
+        await svc.UpdateStatusAsync(1, AniMan.Core.Domain.TrackingStatusIds.Completed);
+        (await svc.GetItemAsync(1)).Value!.UpdatedAt.Should().Be(updatedBeforeNoOp,
+            "repeating the same status with no date change must be a no-op");
+
+        // Switching to OnHold and back to Watching never erases or overwrites StartedAt/CompletedAt.
+        await svc.UpdateStatusAsync(1, AniMan.Core.Domain.TrackingStatusIds.OnHold);
+        await svc.UpdateStatusAsync(1, AniMan.Core.Domain.TrackingStatusIds.Watching);
+        var afterSwitches = (await svc.GetItemAsync(1)).Value!;
+        afterSwitches.StartedAt.Should().Be(day1);
+        afterSwitches.CompletedAt.Should().Be(day11);
+
+        // Rolling back progress on a legacy item with null StartedAt must NOT invent StartedAt,
+        // and new progress on an older completed item must NOT invent StartedAt > CompletedAt.
+        using (var db = _factory.CreateDbContext())
+        {
+            var manga = db.LibraryItems.Single(i => i.Id == 2);
+            manga.StartedAt = null;
+            manga.CompletedAt = null;
+            db.ChapterProgress.AddRange(
+                new ChapterProgress { LibraryItemId = 2, ChapterNumber = 1, IsRead = true, ReadAt = DateTime.UtcNow },
+                new ChapterProgress { LibraryItemId = 2, ChapterNumber = 2, IsRead = true, ReadAt = DateTime.UtcNow });
+            db.SaveChanges();
+        }
+
+        await svc.MarkChaptersUpToAsync(2, 1); // rollback only removes chapter 2
+        (await svc.GetItemAsync(2)).Value!.StartedAt.Should().BeNull();
+
+        using (var db = _factory.CreateDbContext())
+        {
+            var manga = db.LibraryItems.Single(i => i.Id == 2);
+            manga.CompletedAt = day1; // earlier than clock's current day16
+            db.SaveChanges();
+        }
+
+        await svc.SetChapterReadAsync(2, 3, true);
+        var legacyCompleted = (await svc.GetItemAsync(2)).Value!;
+        legacyCompleted.CompletedAt.Should().Be(day1);
+        legacyCompleted.StartedAt.Should().BeNull("progress after an older completion must not create StartedAt > CompletedAt");
     }
 
     public void Dispose()

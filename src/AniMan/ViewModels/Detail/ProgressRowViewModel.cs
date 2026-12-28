@@ -51,7 +51,7 @@ public partial class ProgressRowViewModel : ObservableObject
 
     partial void OnDoneAtChanged(DateTime? value) => OnPropertyChanged(nameof(DoneAtDisplay));
 
-    public event EventHandler<ProgressRowViewModel>? Toggled;
+    public event EventHandler<ProgressRowToggledEventArgs>? Toggled;
     public event EventHandler<ProgressRowViewModel>? MarkUpToHereRequested;
     public event EventHandler<ProgressRowViewModel>? NoteRequested;
 
@@ -117,10 +117,12 @@ public partial class ProgressRowViewModel : ObservableObject
                 }
 
                 DoneAt = desired ? (DoneAt ?? DateTime.UtcNow) : null;
-                Toggled?.Invoke(this, this);
 
                 if (IsDone == desired)
+                {
+                    Toggled?.Invoke(this, new ProgressRowToggledEventArgs(this, result.Value!));
                     return;
+                }
             }
         }
         catch (Exception ex)
@@ -144,3 +146,5 @@ public partial class ProgressRowViewModel : ObservableObject
     [RelayCommand]
     private void OpenNote() => NoteRequested?.Invoke(this, this);
 }
+
+public sealed record ProgressRowToggledEventArgs(ProgressRowViewModel Row, TrackingResult Tracking);

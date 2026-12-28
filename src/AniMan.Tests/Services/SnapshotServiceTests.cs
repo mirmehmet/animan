@@ -34,11 +34,18 @@ public class SnapshotServiceTests : IDisposable
         _catalogServiceMock = new Mock<ICatalogService>();
     }
 
-    private SnapshotService CreateService() => new(
-        _libraryFactory, _catalogFactory,
-        _catalogServiceMock.Object,
-        new CoverStore(_http.Factory(), _storage.Paths, NullLogger<CoverStore>.Instance),
-        NullLogger<SnapshotService>.Instance);
+    private SnapshotService CreateService(TimeProvider? time = null) => time is null
+        ? new(
+            _libraryFactory, _catalogFactory,
+            _catalogServiceMock.Object,
+            new CoverStore(_http.Factory(), _storage.Paths, NullLogger<CoverStore>.Instance),
+            NullLogger<SnapshotService>.Instance)
+        : new(
+            _libraryFactory, _catalogFactory,
+            _catalogServiceMock.Object,
+            new CoverStore(_http.Factory(), _storage.Paths, NullLogger<CoverStore>.Instance),
+            NullLogger<SnapshotService>.Instance,
+            time);
 
     [Fact]
     public async Task SnapshotAsync_Success_CreatesLibraryItemAndSnapshot()
@@ -160,6 +167,33 @@ public class SnapshotServiceTests : IDisposable
         {
             verify.LibraryItems.Should().ContainSingle(i => i.MalId == 30 && i.DeletedAt != null);
         }
+    }
+
+    [Fact]
+    public async Task SnapshotAsync_RestoringTrashedCompletedItemAsWatching_PreservesCompletedAtAndAvoidsInvertedStartDate()
+    {
+        var clock = new FakeTimeProvider();
+        var completedDay = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+        SetupAnime(35, "Monster");
+
+        var svc = CreateService(clock);
+        var added = await svc.SnapshotAsync(35, MediaType.Anime, TrackingStatusIds.Completed);
+        added.IsSuccess.Should().BeTrue();
+        added.Value!.StartedAt.Should().BeNull();
+        added.Value.CompletedAt.Should().Be(completedDay);
+
+        using (var db = await _libraryFactory.CreateDbContextAsync())
+        {
+            var item = await db.LibraryItems.SingleAsync(i => i.MalId == 35);
+            item.DeletedAt = clock.GetUtcNow().UtcDateTime;
+            await db.SaveChangesAsync();
+        }
+
+        clock.Advance(TimeSpan.FromDays(20));
+        var restored = await svc.SnapshotAsync(35, MediaType.Anime, TrackingStatusIds.Watching);
+        restored.IsSuccess.Should().BeTrue();
+        restored.Value!.CompletedAt.Should().Be(completedDay);
+        restored.Value.StartedAt.Should().BeNull("restoring later as Watching must not create StartedAt > CompletedAt");
     }
 
     [Fact]

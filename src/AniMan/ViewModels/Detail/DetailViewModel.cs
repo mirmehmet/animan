@@ -30,6 +30,7 @@ public partial class DetailViewModel : ObservableObject
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<DetailViewModel> _logger;
     private readonly NoteSaveSession _noteSession;
+    private readonly AutoCompleteCoordinator _autoComplete = new();
 
     /// <summary>One progress write at a time for this title: row toggles and "mark up to here".</summary>
     private readonly SemaphoreSlim _progressGate = new(1, 1);
@@ -132,7 +133,11 @@ public partial class DetailViewModel : ObservableObject
     public string AuthorsDisplay => string.Join(" · ", NameList.Parse(MediaSnapshot?.Authors));
     public IReadOnlyList<string> Themes => NameList.Parse(MediaSnapshot?.Themes);
 
-    public event EventHandler<TrackingAutoCompleteEventArgs>? AutoCompleteRequested;
+    /// <summary>
+    /// Asks the user whether to mark the title Completed once all episodes/chapters are done.
+    /// Set by the page; guarded against duplicate prompts and navigation races by <see cref="AutoCompleteCoordinator"/>.
+    /// </summary>
+    public Func<AutoCompleteRequest, Task<bool>>? ConfirmAutoComplete { get; set; }
     public event EventHandler<(int MalId, MediaType MediaType)>? AddToLibraryFromPreviewRequested;
     public event EventHandler<NoteEditEventArgs>? NoteEditRequested;
     public event EventHandler? SoftDeleteCompleted;
@@ -330,7 +335,13 @@ public partial class DetailViewModel : ObservableObject
                 {
                     CurrentStatusId = desired;
                     if (Item is not null)
+                    {
+                        var dates = TrackingRules.ResolveDatesForStatus(
+                            Item.StartedAt, Item.CompletedAt, desired, DateOnly.FromDateTime(DateTime.Now));
                         Item.StatusId = desired;
+                        Item.StartedAt = dates.StartedAt;
+                        Item.CompletedAt = dates.CompletedAt;
+                    }
                 }
                 else
                 {
@@ -828,25 +839,29 @@ public partial class DetailViewModel : ObservableObject
     private void OnProgressSaveFailed(object? sender, ErrorKind kind) =>
         ActionFailed?.Invoke(this, new ActionFailedEventArgs("Notify_ProgressSaveFailed", kind));
 
-    /// <summary>Asks the page to offer "mark as completed" — unless the title already is.</summary>
-    private void RequestAutoCompleteIfNeeded()
-    {
-        if (CurrentStatusId == TrackingStatusIds.Completed) return;
-        AutoCompleteRequested?.Invoke(this, new TrackingAutoCompleteEventArgs(LibraryItemId, IsManga));
-    }
+    /// <summary>Offers "mark as completed" through the shared single/bulk coordinator.</summary>
+    private Task HandleAutoCompleteIfNeededAsync(int itemId, bool autoCompleteNeeded) =>
+        _autoComplete.TryPromptAsync(
+            itemId,
+            IsManga,
+            autoCompleteNeeded && !IsPreviewMode,
+            () => IsPreviewMode ? 0 : LibraryItemId,
+            () => CurrentStatusId,
+            ConfirmAutoComplete,
+            _ => UpdateStatusCommand.ExecuteAsync(TrackingStatusIds.Completed));
 
     // ── Row handlers ──────────────────────────────────────────────────────────
 
     // async void: event handlers must never let an exception escape to the dispatcher.
-    private async void OnRowToggled(object? sender, ProgressRowViewModel row)
+    private async void OnRowToggled(object? sender, ProgressRowToggledEventArgs e)
     {
         try
         {
             EnsureNextChapterRow();
             await LoadProgressAsync();
 
-            if (WatchedCount == TotalCount && TotalCount > 0)
-                RequestAutoCompleteIfNeeded();
+            if (e.Tracking.AutoCompleteNeeded && e.Row.IsDone)
+                await HandleAutoCompleteIfNeededAsync(e.Row.LibraryItemId, autoCompleteNeeded: true);
         }
         catch (Exception ex)
         {
@@ -921,7 +936,7 @@ public partial class DetailViewModel : ObservableObject
         await LoadProgressAsync();
 
         if (outcome.Tracking!.AutoCompleteNeeded)
-            RequestAutoCompleteIfNeeded();
+            await HandleAutoCompleteIfNeededAsync(LibraryItemId, autoCompleteNeeded: true);
         return true;
     }
 
@@ -1036,8 +1051,6 @@ public partial class DetailViewModel : ObservableObject
 
     partial void OnIsPreviewModeChanged(bool value) => OnPropertyChanged(nameof(ShowChapterJump));
 }
-
-public record TrackingAutoCompleteEventArgs(int LibraryItemId, bool IsManga);
 
 public record NoteEditEventArgs(int? EpisodeNumber, int? ChapterNumber, string CurrentText);
 

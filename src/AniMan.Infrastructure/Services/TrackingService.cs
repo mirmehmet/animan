@@ -227,28 +227,32 @@ public sealed class TrackingService(
         if (episodeNumber <= 0)
             return Task.FromResult(Result<TrackingResult>.Failure("Episode number must be positive."));
 
-        return MutateProgressAsync(libraryItemId, isManga: false, markStarted: watched, nameof(SetEpisodeWatchedAsync), async db =>
+        return MutateProgressAsync(libraryItemId, isManga: false, nameof(SetEpisodeWatchedAsync), async db =>
         {
             var ep = await db.EpisodeProgress.FirstOrDefaultAsync(
                 e => e.LibraryItemId == libraryItemId && e.EpisodeNumber == episodeNumber, ct).ConfigureAwait(false);
 
             if (ep is null)
             {
-                if (!watched) return;
+                if (!watched) return false;
 
                 db.EpisodeProgress.Add(new EpisodeProgress
                 {
                     LibraryItemId = libraryItemId,
                     EpisodeNumber = episodeNumber,
                     IsWatched = true,
-                    WatchedAt = DateTime.UtcNow
+                    WatchedAt = _time.GetUtcNow().UtcDateTime
                 });
+                return true;
             }
             else if (ep.IsWatched != watched)
             {
                 ep.IsWatched = watched;
-                ep.WatchedAt = watched ? DateTime.UtcNow : null;
+                ep.WatchedAt = watched ? _time.GetUtcNow().UtcDateTime : null;
+                return watched;
             }
+
+            return false;
         }, ct);
     }
 
@@ -258,23 +262,29 @@ public sealed class TrackingService(
         if (episodeNumber < 0)
             return Task.FromResult(Result<TrackingResult>.Failure("Episode number cannot be negative."));
 
-        return MutateProgressAsync(libraryItemId, isManga: false, markStarted: episodeNumber > 0, nameof(MarkUpToHereAsync), async db =>
+        return MutateProgressAsync(libraryItemId, isManga: false, nameof(MarkUpToHereAsync), async db =>
         {
             // "Exactly up to here": everything at or below the target is watched
             // (existing watch dates preserved), everything above it — including
             // detached marks further up — is removed.
+            var nowUtc = _time.GetUtcNow().UtcDateTime;
             var all = await db.EpisodeProgress
                 .Where(e => e.LibraryItemId == libraryItemId)
                 .ToListAsync(ct).ConfigureAwait(false);
 
             db.EpisodeProgress.RemoveRange(all.Where(e => e.EpisodeNumber > episodeNumber));
 
+            var recordedNewProgress = false;
             var existingSet = new HashSet<int>();
             foreach (var ep in all.Where(e => e.EpisodeNumber <= episodeNumber))
             {
                 existingSet.Add(ep.EpisodeNumber);
-                if (!ep.IsWatched) ep.IsWatched = true;
-                ep.WatchedAt ??= DateTime.UtcNow;
+                if (!ep.IsWatched)
+                {
+                    ep.IsWatched = true;
+                    recordedNewProgress = true;
+                }
+                ep.WatchedAt ??= nowUtc;
             }
 
             for (int i = 1; i <= episodeNumber; i++)
@@ -286,10 +296,13 @@ public sealed class TrackingService(
                         LibraryItemId = libraryItemId,
                         EpisodeNumber = i,
                         IsWatched = true,
-                        WatchedAt = DateTime.UtcNow
+                        WatchedAt = nowUtc
                     });
+                    recordedNewProgress = true;
                 }
             }
+
+            return recordedNewProgress;
         }, ct);
     }
 
@@ -299,28 +312,32 @@ public sealed class TrackingService(
         if (chapterNumber <= 0)
             return Task.FromResult(Result<TrackingResult>.Failure("Chapter number must be positive."));
 
-        return MutateProgressAsync(libraryItemId, isManga: true, markStarted: read, nameof(SetChapterReadAsync), async db =>
+        return MutateProgressAsync(libraryItemId, isManga: true, nameof(SetChapterReadAsync), async db =>
         {
             var ch = await db.ChapterProgress.FirstOrDefaultAsync(
                 c => c.LibraryItemId == libraryItemId && c.ChapterNumber == chapterNumber, ct).ConfigureAwait(false);
 
             if (ch is null)
             {
-                if (!read) return;
+                if (!read) return false;
 
                 db.ChapterProgress.Add(new ChapterProgress
                 {
                     LibraryItemId = libraryItemId,
                     ChapterNumber = chapterNumber,
                     IsRead = true,
-                    ReadAt = DateTime.UtcNow
+                    ReadAt = _time.GetUtcNow().UtcDateTime
                 });
+                return true;
             }
             else if (ch.IsRead != read)
             {
                 ch.IsRead = read;
-                ch.ReadAt = read ? DateTime.UtcNow : null;
+                ch.ReadAt = read ? _time.GetUtcNow().UtcDateTime : null;
+                return read;
             }
+
+            return false;
         }, ct);
     }
 
@@ -330,21 +347,27 @@ public sealed class TrackingService(
         if (chapterNumber < 0)
             return Task.FromResult(Result<TrackingResult>.Failure("Chapter number cannot be negative."));
 
-        return MutateProgressAsync(libraryItemId, isManga: true, markStarted: chapterNumber > 0, nameof(MarkChaptersUpToAsync), async db =>
+        return MutateProgressAsync(libraryItemId, isManga: true, nameof(MarkChaptersUpToAsync), async db =>
         {
             // "Exactly up to here" — see MarkUpToHereAsync; chapter mirror.
+            var nowUtc = _time.GetUtcNow().UtcDateTime;
             var all = await db.ChapterProgress
                 .Where(c => c.LibraryItemId == libraryItemId)
                 .ToListAsync(ct).ConfigureAwait(false);
 
             db.ChapterProgress.RemoveRange(all.Where(c => c.ChapterNumber > chapterNumber));
 
+            var recordedNewProgress = false;
             var existingSet = new HashSet<int>();
             foreach (var ch in all.Where(c => c.ChapterNumber <= chapterNumber))
             {
                 existingSet.Add(ch.ChapterNumber);
-                if (!ch.IsRead) ch.IsRead = true;
-                ch.ReadAt ??= DateTime.UtcNow;
+                if (!ch.IsRead)
+                {
+                    ch.IsRead = true;
+                    recordedNewProgress = true;
+                }
+                ch.ReadAt ??= nowUtc;
             }
 
             for (int i = 1; i <= chapterNumber; i++)
@@ -356,10 +379,13 @@ public sealed class TrackingService(
                         LibraryItemId = libraryItemId,
                         ChapterNumber = i,
                         IsRead = true,
-                        ReadAt = DateTime.UtcNow
+                        ReadAt = nowUtc
                     });
+                    recordedNewProgress = true;
                 }
             }
+
+            return recordedNewProgress;
         }, ct);
     }
 
@@ -367,17 +393,33 @@ public sealed class TrackingService(
     // The legacy Score, RewatchCount and LastRewatchDate columns have no setters here:
     // they are only filled from older backups, and are kept (and exported) so that data survives.
 
-    public Task<Result> UpdateStatusAsync(
-        int libraryItemId, int statusId, CancellationToken ct = default) =>
-        MutateItemAsync(libraryItemId, nameof(UpdateStatusAsync), item =>
+    public async Task<Result> UpdateStatusAsync(
+        int libraryItemId, int statusId, CancellationToken ct = default)
+    {
+        try
         {
+            await using var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var item = await db.LibraryItems.FindAsync([libraryItemId], ct).ConfigureAwait(false);
+            if (item is null) return Result.Failure($"Item {libraryItemId} not found");
+
+            var dates = TrackingRules.ResolveDatesForStatus(item.StartedAt, item.CompletedAt, statusId, LocalToday());
+            if (item.StatusId == statusId && item.StartedAt == dates.StartedAt && item.CompletedAt == dates.CompletedAt)
+                return Result.Success();
+
             item.StatusId = statusId;
-            var today = DateOnly.FromDateTime(DateTime.Now);
-            if (statusId is TrackingStatusIds.Watching or TrackingStatusIds.Reading)
-                item.StartedAt ??= today;
-            else if (statusId == TrackingStatusIds.Completed)
-                item.CompletedAt ??= today;
-        }, ct);
+            item.StartedAt = dates.StartedAt;
+            item.CompletedAt = dates.CompletedAt;
+            item.UpdatedAt = _time.GetUtcNow().UtcDateTime;
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return Result.Success();
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "{Operation} failed for item {Id}", nameof(UpdateStatusAsync), libraryItemId);
+            return Result.Failure(SaveError, ErrorKind.LocalData);
+        }
+    }
 
     public Task<Result> ToggleFavoriteAsync(
         int libraryItemId, CancellationToken ct = default) =>
@@ -658,11 +700,12 @@ public sealed class TrackingService(
 
     /// <summary>
     /// Progress-mutation skeleton shared by the episode/chapter Set and MarkUpTo
-    /// methods: mutate, bump the item timestamp, save, report auto-complete state.
+    /// methods: mutate, apply shared start-date rules, save, and evaluate completion
+    /// against the full <c>1..total</c> range.
     /// </summary>
     private async Task<Result<TrackingResult>> MutateProgressAsync(
-        int libraryItemId, bool isManga, bool markStarted, string operation,
-        Func<LibraryDbContext, Task> mutate, CancellationToken ct)
+        int libraryItemId, bool isManga, string operation,
+        Func<LibraryDbContext, Task<bool>> mutate, CancellationToken ct)
     {
         try
         {
@@ -671,19 +714,26 @@ public sealed class TrackingService(
             if (item is null)
                 return Result<TrackingResult>.Failure($"Item {libraryItemId} not found");
 
-            await mutate(db).ConfigureAwait(false);
+            var total = await GetKnownTotalAsync(db, libraryItemId, isManga, ct).ConfigureAwait(false);
+            var wasCompleteBefore = await IsCompleteInDbAsync(db, libraryItemId, isManga, total, ct).ConfigureAwait(false);
+
+            var recordedNewProgress = await mutate(db).ConfigureAwait(false);
 
             // State already matches the target → true no-op: don't bump the item
             // timestamp (library sort order) and don't re-trigger auto-complete.
             if (!db.ChangeTracker.HasChanges())
                 return Result<TrackingResult>.Success(new TrackingResult(AutoCompleteNeeded: false));
 
-            item.UpdatedAt = DateTime.UtcNow;
-            if (markStarted)
-                item.StartedAt ??= DateOnly.FromDateTime(DateTime.Now);
+            item.UpdatedAt = _time.GetUtcNow().UtcDateTime;
+            item.StartedAt = TrackingRules.ResolveStartDateForProgress(
+                item.StartedAt, item.CompletedAt, recordedNewProgress, LocalToday());
 
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return await BuildResultAsync(db, libraryItemId, isManga, ct).ConfigureAwait(false);
+
+            var isCompleteAfter = await IsCompleteInDbAsync(db, libraryItemId, isManga, total, ct).ConfigureAwait(false);
+            var autoComplete = TrackingRules.ShouldPromptAutoComplete(
+                item.StatusId, item.DeletedAt, wasCompleteBefore, isCompleteAfter);
+            return Result<TrackingResult>.Success(new TrackingResult(autoComplete));
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -691,6 +741,40 @@ public sealed class TrackingService(
             logger.LogError(ex, "{Operation} failed for item {Id}", operation, libraryItemId);
             return Result<TrackingResult>.Failure(ProgressError, ErrorKind.LocalData);
         }
+    }
+
+    private DateOnly LocalToday() => DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
+
+    private static async Task<int?> GetKnownTotalAsync(
+        LibraryDbContext db, int libraryItemId, bool isManga, CancellationToken ct)
+    {
+        var snapshot = await db.Snapshots.AsNoTracking()
+            .Where(s => s.LibraryItemId == libraryItemId)
+            .Select(s => isManga ? s.TotalChapters : s.TotalEpisodes)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        return TrackingRules.IsTotalKnown(snapshot) ? snapshot : null;
+    }
+
+    private static async Task<bool> IsCompleteInDbAsync(
+        LibraryDbContext db, int libraryItemId, bool isManga, int? total, CancellationToken ct)
+    {
+        if (!TrackingRules.IsTotalKnown(total))
+            return false;
+
+        var limit = total!.Value;
+        var distinctInRange = isManga
+            ? await db.ChapterProgress.AsNoTracking()
+                .Where(c => c.LibraryItemId == libraryItemId && c.IsRead && c.ChapterNumber >= 1 && c.ChapterNumber <= limit)
+                .Select(c => c.ChapterNumber)
+                .Distinct()
+                .CountAsync(ct).ConfigureAwait(false)
+            : await db.EpisodeProgress.AsNoTracking()
+                .Where(e => e.LibraryItemId == libraryItemId && e.IsWatched && e.EpisodeNumber >= 1 && e.EpisodeNumber <= limit)
+                .Select(e => e.EpisodeNumber)
+                .Distinct()
+                .CountAsync(ct).ConfigureAwait(false);
+
+        return TrackingRules.IsProgressComplete(distinctInRange, total);
     }
 
     private static async Task<(int Done, int Total)> CountProgressAsync(
@@ -709,13 +793,5 @@ public sealed class TrackingService(
         var watched = await db.EpisodeProgress.CountAsync(
             e => e.LibraryItemId == libraryItemId && e.IsWatched, ct).ConfigureAwait(false);
         return (watched, snapshot?.TotalEpisodes ?? 0);
-    }
-
-    private static async Task<Result<TrackingResult>> BuildResultAsync(
-        LibraryDbContext db, int libraryItemId, bool isManga, CancellationToken ct)
-    {
-        var (done, total) = await CountProgressAsync(db, libraryItemId, isManga, ct).ConfigureAwait(false);
-        var autoComplete = total > 0 && done >= total;
-        return Result<TrackingResult>.Success(new TrackingResult(autoComplete));
     }
 }

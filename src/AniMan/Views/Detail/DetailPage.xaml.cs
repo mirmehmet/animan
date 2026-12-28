@@ -40,7 +40,7 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
         _detailNavigator = detailNavigator;
         _logger = logger;
         DataContext = viewModel;
-        viewModel.AutoCompleteRequested += OnAutoCompleteRequested;
+        viewModel.ConfirmAutoComplete = ConfirmAutoCompleteAsync;
         viewModel.AddToLibraryFromPreviewRequested += OnAddToLibraryFromPreviewRequested;
         viewModel.NoteEditRequested += OnNoteEditRequested;
         viewModel.SoftDeleteCompleted += OnSoftDeleteCompleted;
@@ -282,25 +282,22 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
         }
     }
 
-    private async void OnAutoCompleteRequested(object? sender, TrackingAutoCompleteEventArgs e)
+    private async Task<bool> ConfirmAutoCompleteAsync(AutoCompleteRequest request)
     {
         try
         {
-            var titleKey = e.IsManga ? "Detail_AutoCompleteTitleManga" : "Detail_AutoCompleteTitle";
-            var contentKey = e.IsManga ? "Detail_AutoCompleteContentManga" : "Detail_AutoCompleteContent";
+            var titleKey = request.IsManga ? "Detail_AutoCompleteTitleManga" : "Detail_AutoCompleteTitle";
+            var contentKey = request.IsManga ? "Detail_AutoCompleteContentManga" : "Detail_AutoCompleteContent";
 
-            if (await _dialogs.ConfirmAsync(
-                    LocalizationManager.Get(titleKey), LocalizationManager.Get(contentKey),
-                    LocalizationManager.Get("Detail_AutoCompletePrimary"),
-                    LocalizationManager.Get("Detail_AutoCompleteClose")))
-            {
-                var vm = (DetailViewModel)DataContext;
-                await vm.UpdateStatusCommand.ExecuteAsync(TrackingStatusIds.Completed);
-            }
+            return await _dialogs.ConfirmAsync(
+                LocalizationManager.Get(titleKey), LocalizationManager.Get(contentKey),
+                LocalizationManager.Get("Detail_AutoCompletePrimary"),
+                LocalizationManager.Get("Detail_AutoCompleteClose"));
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Auto-complete prompt failed for item {Id}", e.LibraryItemId);
+            _logger.LogError(ex, "Auto-complete prompt failed for item {Id}", request.LibraryItemId);
+            return false;
         }
     }
 
