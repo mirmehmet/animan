@@ -49,4 +49,25 @@ public class TrashPolicyTests
     {
         TrashPolicy.DaysLeft(Now.AddDays(-daysAgo), Now).Should().Be(expected);
     }
+
+    [Fact]
+    public void ImportProtectionGraceWindow_ProtectsOlderRestoredTrashFor30DaysWithoutShorteningNewerTrash()
+    {
+        var oldDeletedAt = Now.AddDays(-60);
+        var protectedUntil = Now.AddDays(TrashPolicy.RetentionDays);
+
+        TrashPolicy.IsExpired(oldDeletedAt, Now, protectedUntil).Should().BeFalse();
+        TrashPolicy.DaysLeft(oldDeletedAt, Now, protectedUntil).Should().Be(30);
+
+        TrashPolicy.IsExpired(oldDeletedAt, Now.AddDays(29), protectedUntil).Should().BeFalse();
+        TrashPolicy.DaysLeft(oldDeletedAt, Now.AddDays(29), protectedUntil).Should().Be(1);
+
+        TrashPolicy.IsExpired(oldDeletedAt, Now.AddDays(31), protectedUntil).Should().BeTrue();
+        TrashPolicy.DaysLeft(oldDeletedAt, Now.AddDays(31), protectedUntil).Should().Be(0);
+
+        // An item trashed later keeps its own full 30-day window even if an earlier import hold ends sooner.
+        var newerDeletedAt = Now.AddDays(10);
+        TrashPolicy.DaysLeft(newerDeletedAt, Now.AddDays(15), protectedUntil).Should().Be(25);
+        TrashPolicy.IsExpired(newerDeletedAt, Now.AddDays(31), protectedUntil).Should().BeFalse();
+    }
 }

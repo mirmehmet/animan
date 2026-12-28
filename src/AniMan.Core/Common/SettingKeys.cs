@@ -32,4 +32,10 @@ public static class SettingKeys
 
     /// <summary>Set once the one-time repair of fallback data marked as complete has run.</summary>
     public const string RepairFallbackStampedCurrent = "Repair.FallbackStampedCurrent.v1";
+
+    /// <summary>
+    /// UTC deadline until which trashed items imported from a backup are protected from automatic
+    /// startup purge (ISO 8601, UTC). Preserves each item's original DeletedAt timestamp.
+    /// </summary>
+    public const string TrashImportProtectedUntil = "Trash.ImportProtectedUntil";
 }

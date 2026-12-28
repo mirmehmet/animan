@@ -415,8 +415,11 @@ public partial class SettingsPage : UserControl
     {
         try
         {
+            var backupCountResult = await _viewModel.CountRecoveryBackupsAsync();
+            var backupCount = backupCountResult.IsSuccess ? backupCountResult.Value : (int?)null;
+
             var word = ConfirmationWords.GetRandom();
-            var content = new DeleteConfirmationContent(word);
+            var content = new DeleteConfirmationContent(word, backupCount);
 
             // The confirm button stays disabled until the shown word is typed exactly.
             var confirmed = await _dialogs.ConfirmAsync(
@@ -427,20 +430,70 @@ public partial class SettingsPage : UserControl
             if (!confirmed) return;
 
             // Called directly (not through a command) so the outcome is not lost: a failed
-            // reset must never be reported as "all data deleted".
-            var reset = await _viewModel.DeleteAllDataAsync();
+            // or partial reset must never be reported as "all data deleted".
+            var reset = await _viewModel.DeleteAllDataAsync(content.DeleteRecoveryBackups);
 
-            await _dialogs.ShowMessageAsync(
-                LocalizationManager.Get(reset.IsSuccess
-                    ? "Settings_DeleteAllDataSuccessTitle"
-                    : "Settings_DeleteAllDataFailedTitle"),
-                LocalizationManager.Get(reset.IsSuccess
-                    ? "Settings_DeleteAllDataSuccessContent"
-                    : "Settings_DeleteAllDataFailedContent"));
+            if (!reset.IsSuccess)
+            {
+                await _dialogs.ShowMessageAsync(
+                    LocalizationManager.Get("Settings_DeleteAllDataFailedTitle"),
+                    LocalizationManager.Get("Settings_DeleteAllDataFailedContent"));
+                return;
+            }
+
+            var report = reset.Value!;
+            var title = LocalizationManager.Get(report.HasPartialFailures
+                ? "Settings_DeleteAllDataPartialTitle"
+                : "Settings_DeleteAllDataSuccessTitle");
+            await _dialogs.ShowMessageAsync(title, BuildDeleteAllDataResultMessage(report));
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Delete all data workflow failed");
         }
+    }
+
+    private static string BuildDeleteAllDataResultMessage(ResetReport report)
+    {
+        var culture = LocalizationManager.Culture;
+        var lines = new List<string>
+        {
+            LocalizationManager.Get("Settings_DeleteAllDataResultCore")
+        };
+
+        if (report.CoversFailed > 0)
+        {
+            lines.Add(string.Format(culture,
+                LocalizationManager.Get("Settings_DeleteAllDataResultCoversFailed"), report.CoversFailed));
+        }
+
+        if (report.RecoveryBackupsRequested)
+        {
+            if (report.RecoveryBackupsFailed > 0)
+            {
+                lines.Add(string.Format(culture,
+                    LocalizationManager.Get("Settings_DeleteAllDataResultRecoveryPartial"),
+                    report.RecoveryBackupsDeleted, report.RecoveryBackupsFailed));
+            }
+            else if (report.RecoveryBackupsDeleted > 0)
+            {
+                lines.Add(string.Format(culture,
+                    LocalizationManager.Get("Settings_DeleteAllDataResultRecoveryDeleted"),
+                    report.RecoveryBackupsDeleted));
+            }
+
+            lines.Add(LocalizationManager.Get("Settings_DeleteAllDataResultKeptDefault"));
+        }
+        else if (report.RecoveryBackupsKept > 0)
+        {
+            lines.Add(string.Format(culture,
+                LocalizationManager.Get("Settings_DeleteAllDataResultKeptWithRecovery"), report.RecoveryBackupsKept));
+        }
+        else
+        {
+            lines.Add(LocalizationManager.Get("Settings_DeleteAllDataResultKeptDefault"));
+        }
+
+        return string.Join(Environment.NewLine + Environment.NewLine, lines);
     }
 }

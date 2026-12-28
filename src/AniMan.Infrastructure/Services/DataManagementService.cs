@@ -13,10 +13,34 @@ public sealed class DataManagementService(
     ILogger<DataManagementService> logger,
     ISettingsService settingsService) : IDataManagementService
 {
-    // Preferences survive a reset; records about the deleted data (last backup, repair marker) do not.
+    // Preferences survive a reset; records about the deleted data (last backup, repair marker, trash hold) do not.
     private static readonly string[] PreservedSettingKeys = [.. SettingKeys.Preferences];
 
-    public async Task<Result> ResetAllDataAsync(CancellationToken ct = default)
+    /// <summary>Matches only AniMan's automatic SQLite recovery copies, never external user exports.</summary>
+    private static readonly string[] RecoveryBackupPatterns =
+    [
+        "library-*-before-update.db",
+        "library-*-before-replace.db"
+    ];
+
+    public Task<Result<int>> CountRecoveryBackupsAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            return Task.FromResult(Result<int>.Success(GetRecoveryBackupFiles().Count));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not count automatic recovery backups in {Path}", storagePaths.BackupsPath);
+            return Task.FromResult(Result<int>.Failure("Could not inspect recovery backups.", ErrorKind.LocalData));
+        }
+    }
+
+    public Task<Result<ResetReport>> ResetAllDataAsync(CancellationToken ct = default) =>
+        ResetAllDataAsync(new ResetOptions(), ct);
+
+    public async Task<Result<ResetReport>> ResetAllDataAsync(ResetOptions options, CancellationToken ct = default)
     {
         try
         {
@@ -75,29 +99,111 @@ public sealed class DataManagementService(
             }, ct).ConfigureAwait(false);
             settingsService.InvalidateCache();
 
-            if (Directory.Exists(storagePaths.CoversPath))
-            {
-                foreach (var f in Directory.GetFiles(storagePaths.CoversPath))
-                {
-                    try
-                    {
-                        File.Delete(f);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                        logger.LogWarning(ex, "Could not delete cover file {Path} during reset", f);
-                    }
-                }
-            }
+            var (coversDeleted, coversFailed) = DeleteFilesInDirectory(storagePaths.CoversPath, "cover");
+            var (backupsDeleted, backupsFailed, backupsKept) = HandleRecoveryBackups(options.DeleteRecoveryBackups);
 
-            logger.LogInformation("Full data reset completed");
-            return Result.Success();
+            var report = new ResetReport(
+                LibraryCleared: true,
+                CatalogCleared: true,
+                CoversDeleted: coversDeleted,
+                CoversFailed: coversFailed,
+                RecoveryBackupsRequested: options.DeleteRecoveryBackups,
+                RecoveryBackupsDeleted: backupsDeleted,
+                RecoveryBackupsFailed: backupsFailed,
+                RecoveryBackupsKept: backupsKept);
+
+            logger.LogInformation(
+                "Data reset finished: covers {CoversDeleted} deleted / {CoversFailed} failed; recovery backups requested={Requested}, {BackupsDeleted} deleted / {BackupsFailed} failed / {BackupsKept} kept",
+                coversDeleted, coversFailed, options.DeleteRecoveryBackups, backupsDeleted, backupsFailed, backupsKept);
+            return Result<ResetReport>.Success(report);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             logger.LogError(ex, "Full data reset failed");
-            return Result.Failure("Failed to reset data. Check the log file for details.", ErrorKind.LocalData);
+            return Result<ResetReport>.Failure("Failed to reset data. Check the log file for details.", ErrorKind.LocalData);
         }
+    }
+
+    private (int Deleted, int Failed) DeleteFilesInDirectory(string directory, string label)
+    {
+        if (!Directory.Exists(directory))
+            return (0, 0);
+
+        string[] files;
+        try
+        {
+            files = Directory.GetFiles(directory);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not enumerate {Label} files in {Path} during reset", label, directory);
+            return (0, 1);
+        }
+
+        var deleted = 0;
+        var failed = 0;
+        foreach (var file in files)
+        {
+            try
+            {
+                File.Delete(file);
+                deleted++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failed++;
+                logger.LogWarning(ex, "Could not delete {Label} file {Path} during reset", label, file);
+            }
+        }
+        return (deleted, failed);
+    }
+
+    private (int Deleted, int Failed, int Kept) HandleRecoveryBackups(bool deleteRecoveryBackups)
+    {
+        List<string> files;
+        try
+        {
+            files = GetRecoveryBackupFiles();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not enumerate automatic recovery backups in {Path} during reset", storagePaths.BackupsPath);
+            return deleteRecoveryBackups ? (0, 1, 0) : (0, 0, 0);
+        }
+
+        if (!deleteRecoveryBackups)
+            return (0, 0, files.Count);
+
+        var deleted = 0;
+        var failed = 0;
+        foreach (var file in files)
+        {
+            try
+            {
+                File.Delete(file);
+                deleted++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failed++;
+                logger.LogWarning(ex, "Could not delete automatic recovery backup {Path} during reset", file);
+            }
+        }
+        return (deleted, failed, failed);
+    }
+
+    private List<string> GetRecoveryBackupFiles()
+    {
+        if (!Directory.Exists(storagePaths.BackupsPath))
+            return [];
+
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pattern in RecoveryBackupPatterns)
+        {
+            foreach (var file in Directory.GetFiles(storagePaths.BackupsPath, pattern))
+                files.Add(file);
+        }
+        return [.. files];
     }
 }

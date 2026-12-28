@@ -309,7 +309,7 @@
   <data name="Settings_GitHub" xml:space="preserve"><value>Project on GitHub</value></data>
   <data name="Settings_DangerZone" xml:space="preserve"><value>Danger Zone</value></data>
   <data name="Settings_DeleteAllData" xml:space="preserve"><value>Delete All Data</value></data>
-  <data name="Settings_DeleteAllDataDesc" xml:space="preserve"><value>Permanently deletes your library, all progress, notes, cover images, and cached data. This cannot be undone.</value></data>
+  <data name="Settings_DeleteAllDataDesc" xml:space="preserve"><value>Permanently deletes your library, progress, notes, cached covers, and catalog cache. App preferences, automatic recovery backups (unless selected), and backups you exported are kept.</value></data>
   <data name="Settings_DeleteAllDataTitle" xml:space="preserve"><value>Delete all data?</value></data>
   <data name="Settings_DeleteAllDataInstruction" xml:space="preserve"><value>This action is irreversible. To confirm, type the word shown below:</value></data>
   <data name="Settings_DeleteAllDataPlaceholder" xml:space="preserve"><value>Type the word above…</value></data>
@@ -391,6 +391,17 @@
   <data name="Settings_ExportProgressTitle" xml:space="preserve"><value>Exporting backup</value></data>
   <data name="Settings_ExportStageWriting" xml:space="preserve"><value>Writing library… {0} / {1}</value></data>
   <data name="Settings_ExportStageVerifying" xml:space="preserve"><value>Verifying backup…</value></data>
+  <data name="Settings_DeleteAllDataScopeDeleted" xml:space="preserve"><value>Will be deleted: your library, progress, notes, custom statuses, cached cover images, and catalog cache.</value></data>
+  <data name="Settings_DeleteAllDataScopeKept" xml:space="preserve"><value>Will be kept: app preferences, backups you exported to other folders, and automatic recovery backups (unless checked below).</value></data>
+  <data name="Settings_DeleteAllDataIncludeRecovery" xml:space="preserve"><value>Also delete automatic recovery backups</value></data>
+  <data name="Settings_DeleteAllDataIncludeRecoveryCount" xml:space="preserve"><value>Also delete automatic recovery backups ({0} files)</value></data>
+  <data name="Settings_DeleteAllDataPartialTitle" xml:space="preserve"><value>Completed with warnings</value></data>
+  <data name="Settings_DeleteAllDataResultCore" xml:space="preserve"><value>Your library, progress, notes, and catalog cache have been deleted.</value></data>
+  <data name="Settings_DeleteAllDataResultCoversFailed" xml:space="preserve"><value>{0} cached cover files could not be deleted (they may still be in use).</value></data>
+  <data name="Settings_DeleteAllDataResultRecoveryDeleted" xml:space="preserve"><value>{0} automatic recovery backups were also deleted.</value></data>
+  <data name="Settings_DeleteAllDataResultRecoveryPartial" xml:space="preserve"><value>Automatic recovery backups: {0} deleted, {1} could not be deleted.</value></data>
+  <data name="Settings_DeleteAllDataResultKeptWithRecovery" xml:space="preserve"><value>Kept: app preferences, {0} automatic recovery backups, and any backups you exported.</value></data>
+  <data name="Settings_DeleteAllDataResultKeptDefault" xml:space="preserve"><value>Kept: app preferences and any backups you exported.</value></data>
   <data name="Notify_ImportRunningTitle" xml:space="preserve"><value>Import in progress</value></data>
   <data name="Notify_ImportRunningMessage" xml:space="preserve"><value>You can close the window once it has finished.</value></data>
   <data name="Error_RecoveryBackupFailed" xml:space="preserve"><value>The recovery backup could not be created or verified. The operation stopped before changing your library. Check available disk space and write permissions for the backup folder.</value></data>

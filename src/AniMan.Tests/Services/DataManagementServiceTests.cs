@@ -1,6 +1,8 @@
+using AniMan.Core.Common;
 using AniMan.Core.Domain;
 using AniMan.Core.Domain.Enums;
 using AniMan.Core.Domain.Models;
+using AniMan.Core.Interfaces;
 using AniMan.Infrastructure;
 using AniMan.Infrastructure.Data;
 using AniMan.Infrastructure.Services;
@@ -185,6 +187,125 @@ public class DataManagementServiceTests : IDisposable
         // The Settings page must be able to tell the user the reset did not complete.
         result.IsSuccess.Should().BeFalse();
         result.Error.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task ResetAllData_ByDefault_PreservesAutomaticRecoveryBackupsAndExternalExports()
+    {
+        Directory.CreateDirectory(_paths.BackupsPath);
+        var updateBackup = Path.Combine(_paths.BackupsPath, "library-20261228-100000-aaaaaaaa-before-update.db");
+        var replaceBackup = Path.Combine(_paths.BackupsPath, "library-20261228-110000-bbbbbbbb-before-replace.db");
+        var exportedInsideBackups = Path.Combine(_paths.BackupsPath, "user-export.AniMan");
+        var externalExport = _storage.File("my-backup.AniMan");
+        var cover = Path.Combine(_paths.CoversPath, "100_anime.jpg");
+
+        await File.WriteAllBytesAsync(updateBackup, [1, 2, 3]);
+        await File.WriteAllBytesAsync(replaceBackup, [4, 5, 6]);
+        await File.WriteAllTextAsync(exportedInsideBackups, "{}");
+        await File.WriteAllTextAsync(externalExport, "{}");
+        await File.WriteAllBytesAsync(cover, [7, 8, 9]);
+
+        await using (var lib = await _libraryFactory.CreateDbContextAsync())
+        {
+            lib.Settings.Add(new AppSetting { Key = SettingKeys.TrashImportProtectedUntil, Value = "2027-01-27T00:00:00Z" });
+            await lib.SaveChangesAsync();
+        }
+
+        (await _service.CountRecoveryBackupsAsync()).Value.Should().Be(2);
+
+        var result = await _service.ResetAllDataAsync();
+
+        result.IsSuccess.Should().BeTrue();
+        var report = result.Value!;
+        report.Should().Be(new ResetReport(
+            LibraryCleared: true,
+            CatalogCleared: true,
+            CoversDeleted: 1,
+            CoversFailed: 0,
+            RecoveryBackupsRequested: false,
+            RecoveryBackupsDeleted: 0,
+            RecoveryBackupsFailed: 0,
+            RecoveryBackupsKept: 2));
+        report.HasPartialFailures.Should().BeFalse();
+
+        File.Exists(cover).Should().BeFalse();
+        File.Exists(updateBackup).Should().BeTrue("automatic recovery backups are preserved by default");
+        File.Exists(replaceBackup).Should().BeTrue("automatic recovery backups are preserved by default");
+        File.Exists(exportedInsideBackups).Should().BeTrue("user exports are never deleted");
+        File.Exists(externalExport).Should().BeTrue("external exports are never deleted");
+
+        await using (var lib = await _libraryFactory.CreateDbContextAsync())
+            (await lib.Settings.FindAsync([SettingKeys.TrashImportProtectedUntil])).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ResetAllData_WhenRecoveryBackupsSelected_DeletesOnlyAutomaticRecoveryCopiesAndKeepsExternalExports()
+    {
+        Directory.CreateDirectory(_paths.BackupsPath);
+        var updateBackup = Path.Combine(_paths.BackupsPath, "library-20261228-100000-aaaaaaaa-before-update.db");
+        var replaceBackup = Path.Combine(_paths.BackupsPath, "library-20261228-110000-bbbbbbbb-before-replace.db");
+        var exportedInsideBackups = Path.Combine(_paths.BackupsPath, "user-export.AniMan");
+        var externalExport = _storage.File("my-backup.AniMan");
+
+        await File.WriteAllBytesAsync(updateBackup, [1, 2, 3]);
+        await File.WriteAllBytesAsync(replaceBackup, [4, 5, 6]);
+        await File.WriteAllTextAsync(exportedInsideBackups, "{}");
+        await File.WriteAllTextAsync(externalExport, "{}");
+
+        var result = await _service.ResetAllDataAsync(new ResetOptions(DeleteRecoveryBackups: true));
+
+        result.IsSuccess.Should().BeTrue();
+        var report = result.Value!;
+        report.RecoveryBackupsRequested.Should().BeTrue();
+        report.RecoveryBackupsDeleted.Should().Be(2);
+        report.RecoveryBackupsFailed.Should().Be(0);
+        report.RecoveryBackupsKept.Should().Be(0);
+        report.HasPartialFailures.Should().BeFalse();
+
+        File.Exists(updateBackup).Should().BeFalse();
+        File.Exists(replaceBackup).Should().BeFalse();
+        File.Exists(exportedInsideBackups).Should().BeTrue("only automatic recovery copies match deletion");
+        File.Exists(externalExport).Should().BeTrue("external exports are never touched");
+        (await _service.CountRecoveryBackupsAsync()).Value.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ResetAllData_WhenSomeFilesAreLocked_ReportsExactPartialOutcomeMatchingDisk()
+    {
+        Directory.CreateDirectory(_paths.BackupsPath);
+        var freeCover = Path.Combine(_paths.CoversPath, "100_anime.jpg");
+        var lockedCover = Path.Combine(_paths.CoversPath, "200_anime.jpg");
+        var freeBackup = Path.Combine(_paths.BackupsPath, "library-20261228-100000-aaaaaaaa-before-update.db");
+        var lockedBackup = Path.Combine(_paths.BackupsPath, "library-20261228-110000-bbbbbbbb-before-replace.db");
+
+        await File.WriteAllBytesAsync(freeCover, [1]);
+        await File.WriteAllBytesAsync(lockedCover, [2]);
+        await File.WriteAllBytesAsync(freeBackup, [3]);
+        await File.WriteAllBytesAsync(lockedBackup, [4]);
+
+        Result<ResetReport> result;
+        await using (var coverLock = new FileStream(lockedCover, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        await using (var backupLock = new FileStream(lockedBackup, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            result = await _service.ResetAllDataAsync(new ResetOptions(DeleteRecoveryBackups: true));
+        }
+
+        result.IsSuccess.Should().BeTrue();
+        var report = result.Value!;
+        report.HasPartialFailures.Should().BeTrue();
+        report.CoversDeleted.Should().Be(1);
+        report.CoversFailed.Should().Be(1);
+        report.RecoveryBackupsRequested.Should().BeTrue();
+        report.RecoveryBackupsDeleted.Should().Be(1);
+        report.RecoveryBackupsFailed.Should().Be(1);
+        report.RecoveryBackupsKept.Should().Be(1);
+
+        // Disk state must match the report exactly.
+        Directory.GetFiles(_paths.CoversPath).Should().ContainSingle(lockedCover);
+        (await _service.CountRecoveryBackupsAsync()).Value.Should().Be(1);
+        File.Exists(freeCover).Should().BeFalse();
+        File.Exists(freeBackup).Should().BeFalse();
+        File.Exists(lockedBackup).Should().BeTrue();
     }
 
     private sealed class ThrowingFactory<TContext> : IDbContextFactory<TContext>

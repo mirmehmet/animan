@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.Json;
 using AniMan.Core.Common;
 using AniMan.Core.Domain;
@@ -579,6 +580,8 @@ public sealed class ExportService : IExportService
         var processed = 0;
         var reportEvery = Math.Max(1, totalValid / 50);
         var pendingInBatch = 0;
+        var importNowUtc = _time.GetUtcNow().UtcDateTime;
+        var importedAgedTrash = false;
         var batchPendingCovers = new List<(LibraryItem Entity, MediaType MediaType, string Url)>();
 
         async Task FlushBatchAsync()
@@ -663,6 +666,8 @@ public sealed class ExportService : IExportService
             }
 
             var entity = BuildEntity(dto, mediaType, statusIds);
+            if (entity.DeletedAt is { } deletedAt && deletedAt < importNowUtc)
+                importedAgedTrash = true;
             PlanCover(entity, mediaType, batch, batchPendingCovers);
             db.LibraryItems.Add(entity);
             batch.Imported++;
@@ -673,8 +678,31 @@ public sealed class ExportService : IExportService
         }
 
         await FlushBatchAsync().ConfigureAwait(false);
+        if (importedAgedTrash)
+        {
+            await ExtendTrashImportProtectionAsync(db, importNowUtc, ct).ConfigureAwait(false);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return Result<ImportBatch>.Success(batch);
+    }
+
+    private static async Task ExtendTrashImportProtectionAsync(
+        LibraryDbContext db, DateTime importNowUtc, CancellationToken ct)
+    {
+        var newProtectedUntil = importNowUtc.AddDays(TrashPolicy.RetentionDays);
+        var existing = await db.Settings.FindAsync([SettingKeys.TrashImportProtectedUntil], ct).ConfigureAwait(false);
+        if (existing is not null
+            && DateTime.TryParse(existing.Value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed))
+        {
+            var existingUtc = DateTime.SpecifyKind(parsed, DateTimeKind.Utc);
+            if (existingUtc > newProtectedUntil)
+                newProtectedUntil = existingUtc;
+        }
+
+        await UpsertSettingAsync(
+            db, SettingKeys.TrashImportProtectedUntil, newProtectedUntil.ToString("O"), ct).ConfigureAwait(false);
     }
 
     private static long ReadDataVersion(LibraryDbContext db)
@@ -690,6 +718,7 @@ public sealed class ExportService : IExportService
     {
         await db.LibraryItems.ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.TrackingStatuses.Where(s => !s.IsDefault).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await db.Settings.Where(s => s.Key == SettingKeys.TrashImportProtectedUntil).ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Merge: the titles already in the library, and the IDs of trashed ones a backup item may conflict with.</summary>

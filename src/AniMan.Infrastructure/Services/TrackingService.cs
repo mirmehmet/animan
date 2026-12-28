@@ -1,3 +1,4 @@
+using System.Globalization;
 using AniMan.Core.Common;
 using AniMan.Core.Domain;
 using AniMan.Core.Domain.Enums;
@@ -14,6 +15,16 @@ public sealed class TrackingService(
     ILogger<TrackingService> logger,
     CoverStore coverStore) : ITrackingService
 {
+    private readonly TimeProvider _time = TimeProvider.System;
+
+    internal TrackingService(
+        IDbContextFactory<LibraryDbContext> libraryFactory,
+        ILogger<TrackingService> logger,
+        CoverStore coverStore,
+        TimeProvider time) : this(libraryFactory, logger, coverStore)
+    {
+        _time = time;
+    }
     private const string LoadError = "Failed to load your library.";
     private const string ProgressError = "Failed to update your progress.";
     private const string SaveError = "Failed to save your changes.";
@@ -466,6 +477,9 @@ public sealed class TrackingService(
 
             var purgedKeys = trashed.Select(i => (i.MalId, i.MediaType)).Distinct().ToList();
             db.LibraryItems.RemoveRange(trashed);
+            var importHold = await db.Settings.FindAsync([SettingKeys.TrashImportProtectedUntil], ct).ConfigureAwait(false);
+            if (importHold is not null)
+                db.Settings.Remove(importHold);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
             await DeleteCoversForPurgedKeysAsync(db, purgedKeys, ct).ConfigureAwait(false);
@@ -505,19 +519,43 @@ public sealed class TrackingService(
         // Called on startup — a purge failure must never block the app from launching.
         try
         {
-            var cutoff = DateTime.UtcNow.AddDays(-TrashPolicy.RetentionDays);
+            var nowUtc = _time.GetUtcNow().UtcDateTime;
             await using var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            var expired = await db.LibraryItems
-                .Where(i => i.DeletedAt != null && i.DeletedAt < cutoff)
+
+            var holdSetting = await db.Settings.FindAsync([SettingKeys.TrashImportProtectedUntil], ct).ConfigureAwait(false);
+            DateTime? activeHoldUtc = null;
+            var removeExpiredHold = false;
+            if (holdSetting is not null
+                && DateTime.TryParse(holdSetting.Value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedHold))
+            {
+                var holdUtc = DateTime.SpecifyKind(parsedHold, DateTimeKind.Utc);
+                if (holdUtc > nowUtc)
+                    activeHoldUtc = holdUtc;
+                else
+                    removeExpiredHold = true;
+            }
+
+            var trashed = await db.LibraryItems
+                .Where(i => i.DeletedAt != null)
                 .ToListAsync(ct).ConfigureAwait(false);
-            if (expired.Count > 0)
+            var expired = trashed
+                .Where(i => TrashPolicy.IsExpired(i.DeletedAt!.Value, nowUtc, activeHoldUtc))
+                .ToList();
+
+            if (expired.Count > 0 || removeExpiredHold)
             {
                 var purgedKeys = expired.Select(i => (i.MalId, i.MediaType)).Distinct().ToList();
-                db.LibraryItems.RemoveRange(expired);
+                if (expired.Count > 0)
+                    db.LibraryItems.RemoveRange(expired);
+                if (removeExpiredHold && holdSetting is not null)
+                    db.Settings.Remove(holdSetting);
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
-                await DeleteCoversForPurgedKeysAsync(db, purgedKeys, ct).ConfigureAwait(false);
-                logger.LogInformation("Purged {Count} expired trash items", expired.Count);
+                if (purgedKeys.Count > 0)
+                {
+                    await DeleteCoversForPurgedKeysAsync(db, purgedKeys, ct).ConfigureAwait(false);
+                    logger.LogInformation("Purged {Count} expired trash items", expired.Count);
+                }
             }
         }
         catch (OperationCanceledException) { throw; }

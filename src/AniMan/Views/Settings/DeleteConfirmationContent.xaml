@@ -3,11 +3,27 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:loc="clr-namespace:AniMan.Localization"
-             MinWidth="340">
+             MinWidth="380"
+             MaxWidth="480">
     <StackPanel>
+        <TextBlock Text="{loc:Loc Settings_DeleteAllDataScopeDeleted}"
+                   TextWrapping="Wrap"
+                   Margin="0,0,0,6"
+                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+
+        <TextBlock Text="{loc:Loc Settings_DeleteAllDataScopeKept}"
+                   TextWrapping="Wrap"
+                   FontSize="12"
+                   Margin="0,0,0,12"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+
+        <CheckBox x:Name="DeleteRecoveryBackupsCheckBox"
+                  IsChecked="False"
+                  Margin="0,0,0,12"/>
+
         <TextBlock Text="{loc:Loc Settings_DeleteAllDataInstruction}"
                    TextWrapping="Wrap"
-                   Margin="0,0,0,12"
+                   Margin="0,0,0,10"
                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
 
         <Border Background="{DynamicResource ControlFillColorDefaultBrush}"

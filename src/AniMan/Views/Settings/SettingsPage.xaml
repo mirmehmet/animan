@@ -160,9 +160,15 @@
                                                FontWeight="SemiBold" FontSize="13"
                                                TextTrimming="CharacterEllipsis"/>
                                     <TextBlock FontSize="11"
-                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="{Binding DeletedAt,
-                                                   Converter={StaticResource DaysRemainingConverter}}"/>
+                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}">
+                                        <TextBlock.Text>
+                                            <MultiBinding Converter="{StaticResource DaysRemainingConverter}">
+                                                <Binding Path="DeletedAt"/>
+                                                <Binding Path="DataContext.TrashImportProtectedUntil"
+                                                         RelativeSource="{RelativeSource AncestorType=UserControl}"/>
+                                            </MultiBinding>
+                                        </TextBlock.Text>
+                                    </TextBlock>
                                 </StackPanel>
                             </ui:CardControl.Header>
                             <ui:Button Content="{loc:Loc Common_Restore}"

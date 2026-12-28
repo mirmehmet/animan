@@ -87,6 +87,7 @@ public partial class SettingsViewModel(
 
     [ObservableProperty] private ObservableCollection<LibraryItem> _trashItems = [];
     [ObservableProperty] private bool _isTrashLoading;
+    [ObservableProperty] private DateTime? _trashImportProtectedUntil;
 
     public bool HasTrashItems => TrashItems.Count > 0;
 
@@ -259,6 +260,12 @@ public partial class SettingsViewModel(
         IsTrashLoading = true;
         try
         {
+            var hold = await settingsService.GetAsync(SettingKeys.TrashImportProtectedUntil);
+            TrashImportProtectedUntil = DateTime.TryParse(
+                hold, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed)
+                ? DateTime.SpecifyKind(parsed, DateTimeKind.Utc)
+                : null;
+
             var result = await trackingService.GetTrashAsync();
             if (result.IsSuccess)
                 TrashItems = new ObservableCollection<LibraryItem>(result.Value!);
@@ -290,6 +297,7 @@ public partial class SettingsViewModel(
         if (result.IsSuccess)
         {
             TrashItems.Clear();
+            TrashImportProtectedUntil = null;
             OnPropertyChanged(nameof(HasTrashItems));
         }
         return result;
@@ -300,12 +308,17 @@ public partial class SettingsViewModel(
 
     // ── Data reset ────────────────────────────────────────────────────
 
-    public async Task<Result> DeleteAllDataAsync()
+    public Task<Result<int>> CountRecoveryBackupsAsync(CancellationToken ct = default) =>
+        dataManagementService.CountRecoveryBackupsAsync(ct);
+
+    public async Task<Result<ResetReport>> DeleteAllDataAsync(
+        bool deleteRecoveryBackups = false, CancellationToken ct = default)
     {
-        var result = await dataManagementService.ResetAllDataAsync();
+        var result = await dataManagementService.ResetAllDataAsync(new ResetOptions(deleteRecoveryBackups), ct);
         if (result.IsSuccess)
         {
             TrashItems.Clear();
+            TrashImportProtectedUntil = null;
             OnPropertyChanged(nameof(HasTrashItems));
         }
         await RefreshLastBackupAsync(); // the reset clears the stored backup time

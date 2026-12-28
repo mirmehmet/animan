@@ -309,7 +309,7 @@
   <data name="Settings_GitHub" xml:space="preserve"><value>GitHub'da proje</value></data>
   <data name="Settings_DangerZone" xml:space="preserve"><value>Tehlikeli alan</value></data>
   <data name="Settings_DeleteAllData" xml:space="preserve"><value>Tüm veriyi sil</value></data>
-  <data name="Settings_DeleteAllDataDesc" xml:space="preserve"><value>Kütüphaneni, tüm ilerlemeni, notlarını, kapak resimlerini ve önbellek verilerini kalıcı olarak siler. Bu işlem geri alınamaz.</value></data>
+  <data name="Settings_DeleteAllDataDesc" xml:space="preserve"><value>Kütüphaneni, ilerlemelerini, notlarını, önbellekteki kapakları ve katalog önbelleğini kalıcı olarak siler. Uygulama tercihleri, otomatik kurtarma yedekleri (ayrıca seçilmedikçe) ve dışa aktardığın yedekler korunur.</value></data>
   <data name="Settings_DeleteAllDataTitle" xml:space="preserve"><value>Tüm veri silinsin mi?</value></data>
   <data name="Settings_DeleteAllDataInstruction" xml:space="preserve"><value>Bu işlem geri alınamaz. Onaylamak için aşağıdaki kelimeyi yaz:</value></data>
   <data name="Settings_DeleteAllDataPlaceholder" xml:space="preserve"><value>Kelimeyi buraya yaz…</value></data>
@@ -391,6 +391,17 @@
   <data name="Settings_ExportProgressTitle" xml:space="preserve"><value>Yedek dışa aktarılıyor</value></data>
   <data name="Settings_ExportStageWriting" xml:space="preserve"><value>Kütüphane yazılıyor… {0} / {1}</value></data>
   <data name="Settings_ExportStageVerifying" xml:space="preserve"><value>Yedek doğrulanıyor…</value></data>
+  <data name="Settings_DeleteAllDataScopeDeleted" xml:space="preserve"><value>Silinecekler: kütüphanen, ilerlemelerin, notların, özel takip durumları, önbellekteki kapak resimleri ve katalog önbelleği.</value></data>
+  <data name="Settings_DeleteAllDataScopeKept" xml:space="preserve"><value>Korunacaklar: uygulama tercihleri, başka klasörlere dışa aktardığın yedekler ve otomatik kurtarma yedekleri (aşağıda ayrıca seçilmedikçe).</value></data>
+  <data name="Settings_DeleteAllDataIncludeRecovery" xml:space="preserve"><value>Otomatik kurtarma yedeklerini de sil</value></data>
+  <data name="Settings_DeleteAllDataIncludeRecoveryCount" xml:space="preserve"><value>Otomatik kurtarma yedeklerini de sil ({0} dosya)</value></data>
+  <data name="Settings_DeleteAllDataPartialTitle" xml:space="preserve"><value>Uyarılarla tamamlandı</value></data>
+  <data name="Settings_DeleteAllDataResultCore" xml:space="preserve"><value>Kütüphanen, ilerlemelerin, notların ve katalog önbelleği silindi.</value></data>
+  <data name="Settings_DeleteAllDataResultCoversFailed" xml:space="preserve"><value>{0} önbellek kapak dosyası silinemedi (dosyalar kullanımda olabilir).</value></data>
+  <data name="Settings_DeleteAllDataResultRecoveryDeleted" xml:space="preserve"><value>{0} otomatik kurtarma yedeği de silindi.</value></data>
+  <data name="Settings_DeleteAllDataResultRecoveryPartial" xml:space="preserve"><value>Otomatik kurtarma yedekleri: {0} silindi, {1} silinemedi.</value></data>
+  <data name="Settings_DeleteAllDataResultKeptWithRecovery" xml:space="preserve"><value>Korunanlar: uygulama tercihleri, {0} otomatik kurtarma yedeği ve dışa aktardığın yedekler.</value></data>
+  <data name="Settings_DeleteAllDataResultKeptDefault" xml:space="preserve"><value>Korunanlar: uygulama tercihleri ve dışa aktardığın yedekler.</value></data>
   <data name="Notify_ImportRunningTitle" xml:space="preserve"><value>İçe aktarma sürüyor</value></data>
   <data name="Notify_ImportRunningMessage" xml:space="preserve"><value>Pencereyi işlem bitince kapatabilirsin.</value></data>
   <data name="Error_RecoveryBackupFailed" xml:space="preserve"><value>Kurtarma yedeği oluşturulamadı veya doğrulanamadı. Kütüphane değiştirilmeden işlem durduruldu. Disk alanını ve yedek klasörünün yazma izinlerini kontrol et.</value></data>
