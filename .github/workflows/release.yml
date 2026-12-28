@@ -52,7 +52,13 @@ jobs:
         run: dotnet build AniMan.slnx --configuration Release --no-restore
 
       - name: Test
+        id: tests
         run: dotnet test AniMan.slnx --configuration Release --no-build --report-xunit-trx --results-directory TestResults
+
+      - name: Verify data compatibility and recovery
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        shell: pwsh
+        run: ./.github/scripts/Check-TestResults.ps1
 
       - name: Check for vulnerable packages
         shell: pwsh

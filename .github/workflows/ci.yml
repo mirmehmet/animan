@@ -43,24 +43,14 @@ jobs:
         run: dotnet build AniMan.slnx --configuration Release --no-restore
 
       - name: Test
+        id: tests
         # Let xUnit name each assembly's report so parallel test projects cannot overwrite it.
         run: dotnet test AniMan.slnx --configuration Release --no-build --report-xunit-trx --results-directory TestResults
 
-      - name: Test summary
-        if: always()
+      - name: Verify data compatibility and recovery
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         shell: pwsh
-        run: |
-          $trx = Get-ChildItem TestResults -Filter *.trx -Recurse -ErrorAction SilentlyContinue
-          if (-not $trx) { "No test results were written." >> $env:GITHUB_STEP_SUMMARY; exit 0 }
-          $passed = $failed = $skipped = $total = 0
-          foreach ($report in $trx) {
-            $c = ([xml](Get-Content -Raw $report.FullName)).TestRun.ResultSummary.Counters
-            $passed += [int]$c.passed
-            $failed += [int]$c.failed
-            $skipped += [int]$c.notExecuted
-            $total += [int]$c.total
-          }
-          "### Tests: $passed passed, $failed failed, $skipped skipped (of $total)" >> $env:GITHUB_STEP_SUMMARY
+        run: ./.github/scripts/Check-TestResults.ps1
 
       - name: Upload test results
         if: always()

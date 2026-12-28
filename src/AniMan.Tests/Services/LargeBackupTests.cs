@@ -41,7 +41,7 @@ public class LargeBackupTests : IDisposable
             factory ?? _factory, coverStore, _paths, NullLogger<ExportService>.Instance, maxBackupSizeBytes, time);
     }
 
-    private void SeedItems(int count, int episodesPerItem = 2)
+    private void SeedItems(int count, int episodesPerItem = 2, bool distinctProgress = false)
     {
         using var db = _factory.CreateDbContext();
         var now = new DateTime(2026, 10, 28, 12, 0, 0, DateTimeKind.Utc);
@@ -69,15 +69,16 @@ public class LargeBackupTests : IDisposable
                 }
             };
 
+            var offset = distinctProgress ? i : 0;
             if (item.MediaType == MediaType.Anime)
             {
                 for (var ep = 1; ep <= episodesPerItem; ep++)
-                    item.EpisodeProgress.Add(new EpisodeProgress { EpisodeNumber = ep, IsWatched = true, WatchedAt = now });
+                    item.EpisodeProgress.Add(new EpisodeProgress { EpisodeNumber = offset + ep, IsWatched = true, WatchedAt = now });
             }
             else
             {
                 for (var ch = 1; ch <= episodesPerItem; ch++)
-                    item.ChapterProgress.Add(new ChapterProgress { ChapterNumber = ch, IsRead = true, ReadAt = now });
+                    item.ChapterProgress.Add(new ChapterProgress { ChapterNumber = offset + ch, IsRead = true, ReadAt = now });
             }
 
             db.LibraryItems.Add(item);
@@ -266,6 +267,50 @@ public class LargeBackupTests : IDisposable
         await act.Should().ThrowAsync<OperationCanceledException>();
         (await File.ReadAllBytesAsync(_backupFile)).Should().Equal(goodBytes);
         Directory.GetFiles(_storage.Root, "*.tmp").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LargeLibrary_RoundTripRestoresEveryTitleWithItsNotesAndProgress()
+    {
+        // Cross both the export page and import batch boundaries, including a partial last batch.
+        const int count = 1_001;
+        SeedItems(count, distinctProgress: true);
+        var exported = await CreateService().ExportAsync(_backupFile);
+        exported.IsSuccess.Should().BeTrue(exported.Error);
+
+        using var target = new SqliteContextFactory<LibraryDbContext>(o => new LibraryDbContext(o));
+        var imported = await CreateService(target).ImportAsync(_backupFile, ImportMode.Overwrite);
+        imported.IsSuccess.Should().BeTrue(imported.Error);
+        imported.Value.Should().Be(new ImportSummary(count, 0, 0));
+
+        await using var db = target.CreateDbContext();
+        var items = await db.LibraryItems.AsNoTracking().AsSplitQuery()
+            .Include(i => i.Snapshot).Include(i => i.Notes)
+            .Include(i => i.EpisodeProgress).Include(i => i.ChapterProgress)
+            .OrderBy(i => i.MalId).ToListAsync();
+        items.Should().HaveCount(count);
+        for (var id = 1; id <= count; id++)
+        {
+            var item = items[id - 1];
+            item.MalId.Should().Be(id);
+            item.Snapshot!.Title.Should().Be($"Series #{id} — Türkçe ğşçıöü · 日本語");
+            item.Notes.Should().ContainSingle().Which.Content.Should().Be($"Note for item {id}");
+            item.UserRating.Should().Be(8.5m);
+            if (id % 2 == 0)
+            {
+                item.MediaType.Should().Be(MediaType.Manga);
+                item.EpisodeProgress.Should().BeEmpty();
+                item.ChapterProgress.Should().OnlyContain(p => p.IsRead);
+                item.ChapterProgress.Select(p => p.ChapterNumber).Should().BeEquivalentTo(new[] { id + 1, id + 2 });
+            }
+            else
+            {
+                item.MediaType.Should().Be(MediaType.Anime);
+                item.ChapterProgress.Should().BeEmpty();
+                item.EpisodeProgress.Should().OnlyContain(p => p.IsWatched);
+                item.EpisodeProgress.Select(p => p.EpisodeNumber).Should().BeEquivalentTo(new[] { id + 1, id + 2 });
+            }
+        }
     }
 
     [Fact]
