@@ -162,8 +162,10 @@ public class MigrationTests
                 ('Theme', 'Dark'), ('Language', 'tr'), ('StartupPage', 'Anime'), ('CacheRefreshDays', '14');
             """);
 
+        var before = LibraryDataSnapshot.Capture(connection);
         await using (var db = NewLibraryContext(connection))
             await db.Database.MigrateAsync();
+        before.AssertPreserved(connection);
 
         // Every user record must come through unchanged (AM-055: every column is checked).
         await using var verify = NewLibraryContext(connection);

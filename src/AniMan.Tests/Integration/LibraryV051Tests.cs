@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using AniMan.Core.Domain.Enums;
 using AniMan.Core.Interfaces;
 using AniMan.Infrastructure.Data;
@@ -33,7 +34,9 @@ public class LibraryV051Tests
         await using var db = new LibraryDbContext(
             new DbContextOptionsBuilder<LibraryDbContext>().UseSqlite(connection).Options);
         (await db.Database.GetAppliedMigrationsAsync()).Last().Should().Be("20261128092318_AlignModelWithDatabase");
+        var before = LibraryDataSnapshot.Capture(connection);
         await db.Database.MigrateAsync();
+        before.AssertPreserved(connection);
 
         (await db.Settings.SingleAsync(s => s.Key == "Language")).Value.Should().Be("tr");
         await AssertLibraryAsync(db);
@@ -82,5 +85,88 @@ public class LibraryV051Tests
         legacy.Score.Should().Be(9);
         legacy.UserRating.Should().BeNull();
         items.Single(i => i.DeletedAt != null).Notes.Single().Content.Should().Be("Çöp kutusundaki not");
+    }
+
+    [Theory]
+    [InlineData(ImportMode.Merge)]
+    [InlineData(ImportMode.Overwrite)]
+    public async Task RepeatedImports_PreserveEveryPortableField(ImportMode mode)
+    {
+        using var storage = new TestStorage();
+        using var factory = new SqliteContextFactory<LibraryDbContext>(o => new LibraryDbContext(o));
+        var covers = new CoverStore(new StubHttpHandler().Factory(), storage.Paths, NullLogger<CoverStore>.Instance);
+        var service = new ExportService(factory, covers, NullLogger<ExportService>.Instance);
+        var reference = Fixture("library-backup-v0.5.1.json");
+        var first = storage.File("first.json");
+        var next = storage.File("next.json");
+
+        var seed = await service.ImportAsync(reference, ImportMode.Overwrite);
+        seed.IsSuccess.Should().BeTrue(seed.Error);
+        (await service.ExportAsync(first)).IsSuccess.Should().BeTrue();
+        AssertPortableData(reference, first);
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var result = await service.ImportAsync(first, mode);
+            result.IsSuccess.Should().BeTrue(result.Error);
+            result.Value.Should().Be(mode == ImportMode.Merge
+                ? new ImportSummary(0, 7, 0)
+                : new ImportSummary(7, 0, 0));
+
+            await using var db = factory.CreateDbContext();
+            await db.Database.OpenConnectionAsync();
+            LibraryDataSnapshot.AssertForeignKeys((SqliteConnection)db.Database.GetDbConnection());
+            (await service.ExportAsync(next)).IsSuccess.Should().BeTrue();
+            AssertPortableData(reference, next);
+        }
+    }
+
+    // Compare against frozen JSON, not the current DTOs: removing a property must not
+    // silently remove it from both sides. Only export time and collection order may vary.
+    private static void AssertPortableData(string reference, string exported)
+    {
+        var expected = ReadPortableData(reference);
+        var actual = ReadPortableData(exported);
+        actual.Keys.Should().BeEquivalentTo(expected.Keys);
+        foreach (var (key, value) in expected)
+            Assert.True(JsonNode.DeepEquals(value, actual[key]), $"Changed backup field: {key}");
+    }
+
+    private static Dictionary<string, JsonNode?> ReadPortableData(string path)
+    {
+        var root = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        root.Remove("exportedAt").Should().BeTrue();
+        var fields = new Dictionary<string, JsonNode?>();
+        foreach (var status in root["statuses"]!.AsArray())
+            fields.Add($"status/{status!["name"]}", status);
+        foreach (var entry in root["items"]!.AsArray())
+        {
+            var item = entry!.AsObject();
+            var key = $"{item["mediaType"]}/{item["malId"]}";
+            fields.Add(key, null); // Duplicate series keys must fail even if both copies are identical.
+            foreach (var (name, value) in item)
+            {
+                if (value is JsonArray children)
+                {
+                    fields.Add($"{key}/{name}", JsonValue.Create(children.Count));
+                    foreach (var child in children)
+                    {
+                        var target = name switch
+                        {
+                            "episodes" => $"{child!["episodeNumber"]}",
+                            "chapters" => $"{child!["chapterNumber"]}",
+                            "notes" => $"{child!["episodeNumber"]}/{child["chapterNumber"]}",
+                            "streamingOverrides" => $"{child!["platformName"]}",
+                            _ => throw new InvalidDataException(name)
+                        };
+                        fields.Add($"{key}/{name}/{target}", child);
+                    }
+                }
+                else
+                    fields.Add($"{key}/{name}", value);
+            }
+        }
+        fields.Add("schemaVersion", root["schemaVersion"]);
+        return fields;
     }
 }
