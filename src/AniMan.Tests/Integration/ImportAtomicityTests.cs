@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using AniMan.Core.Common;
 using AniMan.Core.Domain.Enums;
 using AniMan.Core.Domain.Models;
 using AniMan.Core.Interfaces;
@@ -7,6 +8,7 @@ using AniMan.Infrastructure.Data;
 using AniMan.Infrastructure.Services;
 using AniMan.Tests.TestDoubles;
 using FluentAssertions;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -38,7 +40,7 @@ public class ImportAtomicityTests : IDisposable
             new StubHttpHandler().Factory(),
             _paths, NullLogger<CoverStore>.Instance);
 
-        return new ExportService(_factory, coverStore, NullLogger<ExportService>.Instance);
+        return new ExportService(_factory, coverStore, _paths, NullLogger<ExportService>.Instance);
     }
 
     private void SeedItem(int malId, MediaType type, int statusId)
@@ -51,6 +53,53 @@ public class ImportAtomicityTests : IDisposable
             Snapshot = new MediaSnapshot { Title = $"Title {malId}", Genres = "[]", SnapshotAt = DateTime.UtcNow }
         });
         db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task Overwrite_BacksUpThePreviousLibraryAndKeepsThreeSeparateCopies()
+    {
+        SeedItem(100, MediaType.Anime, 1);
+        var service = Create();
+        (await service.ExportAsync(_tempFile)).IsSuccess.Should().BeTrue();
+        SeedItem(200, MediaType.Manga, 2);
+
+        (await service.ImportAsync(_tempFile, ImportMode.Merge)).IsSuccess.Should().BeTrue();
+        Directory.Exists(_paths.BackupsPath).Should().BeFalse();
+        (await service.ImportAsync(_tempFile, ImportMode.Overwrite)).IsSuccess.Should().BeTrue();
+
+        var path = Directory.GetFiles(_paths.BackupsPath, "*-before-replace.db").Single();
+        await using var previous = new LibraryDbContext(new DbContextOptionsBuilder<LibraryDbContext>()
+            .UseSqlite(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false
+            }.ToString()).Options);
+        (await previous.LibraryItems.Select(i => i.MalId).ToListAsync()).Should().BeEquivalentTo([100, 200]);
+        using var current = _factory.CreateDbContext();
+        current.LibraryItems.Single().MalId.Should().Be(100);
+
+        var update = Path.Combine(_paths.BackupsPath, "library-20260101-000000-before-update.db");
+        File.Copy(path, update);
+        for (var i = 0; i < 3; i++)
+            (await service.ImportAsync(_tempFile, ImportMode.Overwrite)).IsSuccess.Should().BeTrue();
+        Directory.GetFiles(_paths.BackupsPath, "*-before-replace.db").Should().HaveCount(3);
+        File.Exists(update).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Overwrite_WhenRecoveryDirectoryIsBlocked_LeavesLibraryUntouched()
+    {
+        SeedItem(100, MediaType.Anime, 1);
+        var service = Create();
+        (await service.ExportAsync(_tempFile)).IsSuccess.Should().BeTrue();
+        SeedItem(200, MediaType.Manga, 2);
+        await File.WriteAllTextAsync(_paths.BackupsPath, "not a directory");
+
+        var result = await service.ImportAsync(_tempFile, ImportMode.Overwrite);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Kind.Should().Be(ErrorKind.RecoveryBackupFailed);
+        using var db = _factory.CreateDbContext();
+        db.LibraryItems.Select(i => i.MalId).Should().BeEquivalentTo([100, 200]);
     }
 
     [Fact]

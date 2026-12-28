@@ -5,16 +5,13 @@ using Microsoft.EntityFrameworkCore;
 namespace AniMan.Infrastructure.Data;
 
 /// <summary>
-/// Before an app update changes the library schema, a copy of <c>library.db</c> is kept in
-/// <c>backups/</c> — the user's only copy of their library is never migrated without one.
-/// Nothing happens on ordinary launches (no pending migration) or on a fresh install.
+/// Verified SQLite recovery copies for schema updates and replace imports.
+/// Ordinary launches and fresh installs do not need a pre-update copy.
 /// </summary>
 public static class LibraryMigrationBackup
 {
-    /// <summary>How many pre-update copies are kept; older ones are deleted.</summary>
+    /// <summary>Keep separate sets for schema updates and replace imports.</summary>
     public const int KeepCount = 3;
-
-    private const string FilePattern = "library-*-before-update.db";
 
     /// <returns>The backup's path, or null when no backup was needed.</returns>
     public static async Task<string?> BackupIfMigrationsPendingAsync(
@@ -26,13 +23,50 @@ public static class LibraryMigrationBackup
 
         var applied = await db.Database.GetAppliedMigrationsAsync(ct).ConfigureAwait(false);
         if (!applied.Any())
-            return null; // fresh install: there is no library yet
+        {
+            // Missing migration history alone does not prove this is a fresh install.
+            var existing = await db.Database.SqlQueryRaw<int>(
+                "SELECT 1 AS Value FROM sqlite_schema WHERE type='table' AND name='LibraryItems'")
+                .AnyAsync(ct).ConfigureAwait(false);
+            if (!existing)
+                return null;
+        }
 
-        Directory.CreateDirectory(backupsDirectory);
-        var stamp = (time ?? TimeProvider.System).GetUtcNow()
-            .ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-        var path = Path.Combine(backupsDirectory, $"library-{stamp}-before-update.db");
+        return await CreateAsync(db, backupsDirectory, "update", time ?? TimeProvider.System, ct)
+            .ConfigureAwait(false);
+    }
 
+    internal static Task<string> BeforeReplaceAsync(
+        LibraryDbContext db, string directory, CancellationToken ct) =>
+        CreateAsync(db, directory, "replace", TimeProvider.System, ct);
+
+    private static async Task<string> CreateAsync(
+        LibraryDbContext db, string directory, string reason, TimeProvider time, CancellationToken ct)
+    {
+        Directory.CreateDirectory(directory);
+        var stamp = time.GetUtcNow().ToString("yyyyMMdd-HHmmss.fffffff", CultureInfo.InvariantCulture);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var path = Path.Combine(directory, $"library-{stamp}-{suffix}-before-{reason}.db");
+        var temporary = Path.Combine(directory, $"{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await CopyAsync(db, temporary, ct).ConfigureAwait(false);
+            Verify(temporary);
+            ct.ThrowIfCancellationRequested();
+            File.Move(temporary, path);
+        }
+        catch
+        {
+            TryDelete(temporary);
+            throw;
+        }
+
+        DeleteOldBackups(directory, reason, path);
+        return path;
+    }
+
+    private static async Task CopyAsync(LibraryDbContext db, string temporary, CancellationToken ct)
+    {
         // SQLite's online backup copies a consistent image including changes still in the
         // WAL file, which a plain file copy of library.db would miss.
         await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -40,29 +74,60 @@ public static class LibraryMigrationBackup
         {
             var source = (SqliteConnection)db.Database.GetDbConnection();
             await using var target = new SqliteConnection(
-                new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+                new SqliteConnectionStringBuilder { DataSource = temporary, Pooling = false }.ToString());
             await target.OpenAsync(ct).ConfigureAwait(false);
             source.BackupDatabase(target);
+            // A WAL source can leave the copy in WAL mode. Make the backup self-contained
+            // before reopening it read-only so verification creates no -wal/-shm files.
+            using var journal = target.CreateCommand();
+            journal.CommandText = "PRAGMA journal_mode=DELETE";
+            if (journal.ExecuteScalar() is not "delete")
+                throw new InvalidDataException("Could not finalize the recovery copy.");
         }
         finally
         {
             await db.Database.CloseConnectionAsync().ConfigureAwait(false);
         }
-
-        DeleteOldBackups(backupsDirectory);
-        return path;
     }
 
-    private static void DeleteOldBackups(string backupsDirectory)
+    // Reopen the actual file without creating a missing database. An empty SQLite file
+    // can pass integrity_check, so also require the library table and valid references.
+    private static void Verify(string path)
     {
-        // The timestamp in the name sorts chronologically.
-        var old = Directory.GetFiles(backupsDirectory, FilePattern)
-            .OrderByDescending(Path.GetFileName, StringComparer.Ordinal)
-            .Skip(KeepCount);
-        foreach (var file in old)
+        using var copy = new SqliteConnection(new SqliteConnectionStringBuilder
         {
-            try { File.Delete(file); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* next launch retries */ }
+            DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false
+        }.ToString());
+        copy.Open();
+        using var command = copy.CreateCommand();
+        command.CommandText = "PRAGMA integrity_check";
+        if (command.ExecuteScalar() is not "ok")
+            throw new InvalidDataException("SQLite recovery copy failed integrity_check.");
+        command.CommandText = "SELECT COUNT(*) FROM LibraryItems";
+        command.ExecuteScalar();
+        command.CommandText = "PRAGMA foreign_key_check";
+        if (command.ExecuteScalar() is not null)
+            throw new InvalidDataException("SQLite recovery copy contains broken references.");
+    }
+
+    private static void DeleteOldBackups(string directory, string reason, string current)
+    {
+        try
+        {
+            var old = Directory.GetFiles(directory, $"library-*-before-{reason}.db")
+                .Where(file => !string.Equals(file, current, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(File.GetLastWriteTimeUtc)
+                .ThenByDescending(Path.GetFileName, StringComparer.Ordinal)
+                .Skip(KeepCount - 1);
+            foreach (var file in old)
+                TryDelete(file);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* retry next backup */ }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best effort */ }
     }
 }

@@ -48,7 +48,7 @@ public class LibraryV051Tests
         using var factory = new SqliteContextFactory<LibraryDbContext>(o => new LibraryDbContext(o));
         using var storage = new TestStorage();
         var covers = new CoverStore(new StubHttpHandler().Factory(), storage.Paths, NullLogger<CoverStore>.Instance);
-        var service = new ExportService(factory, covers, NullLogger<ExportService>.Instance);
+        var service = new ExportService(factory, covers, storage.Paths, NullLogger<ExportService>.Instance);
 
         var result = await service.ImportAsync(Fixture("library-backup-v0.5.1.json"), ImportMode.Overwrite);
 
@@ -95,7 +95,7 @@ public class LibraryV051Tests
         using var storage = new TestStorage();
         using var factory = new SqliteContextFactory<LibraryDbContext>(o => new LibraryDbContext(o));
         var covers = new CoverStore(new StubHttpHandler().Factory(), storage.Paths, NullLogger<CoverStore>.Instance);
-        var service = new ExportService(factory, covers, NullLogger<ExportService>.Instance);
+        var service = new ExportService(factory, covers, storage.Paths, NullLogger<ExportService>.Instance);
         var reference = Fixture("library-backup-v0.5.1.json");
         var first = storage.File("first.json");
         var next = storage.File("next.json");

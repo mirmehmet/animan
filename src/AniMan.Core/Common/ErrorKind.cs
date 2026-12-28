@@ -40,5 +40,8 @@ public enum ErrorKind
     BackupEmptyOverwrite,
 
     /// <summary>The backup file could not be written.</summary>
-    ExportFailed
+    ExportFailed,
+
+    /// <summary>A verified recovery copy could not be created before changing the library.</summary>
+    RecoveryBackupFailed
 }

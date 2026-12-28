@@ -7,6 +7,7 @@ using AniMan.Core.Domain.Models;
 using AniMan.Core.Interfaces;
 using AniMan.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace AniMan.Infrastructure.Services;
@@ -14,6 +15,7 @@ namespace AniMan.Infrastructure.Services;
 public sealed class ExportService(
     IDbContextFactory<LibraryDbContext> libraryFactory,
     CoverStore coverStore,
+    StoragePaths paths,
     ILogger<ExportService> logger) : IExportService
 {
     // v2 (extended snapshot metadata) only adds optional fields: v1 files import unchanged.
@@ -207,21 +209,39 @@ public sealed class ExportService(
         var batch = new ImportBatch();
 
         await using var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        if (mode == ImportMode.Overwrite && backupItems.Count == 0 &&
-            await db.LibraryItems.AnyAsync(ct).ConfigureAwait(false))
+        long version = 0;
+        if (mode == ImportMode.Overwrite)
         {
-            return Result<ImportBatch>.Failure("Backup contains no items; refusing to overwrite a non-empty library.", ErrorKind.BackupEmptyOverwrite);
+            // SQLite cannot back up a writer. Keep this connection open so data_version
+            // can detect any other connection committing before we acquire the write lock.
+            await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+            version = ReadDataVersion(db);
+            var hasItems = await db.LibraryItems.AnyAsync(ct).ConfigureAwait(false);
+            if (hasItems && backupItems.Count == 0)
+                return Result<ImportBatch>.Failure("Backup contains no items; refusing to overwrite a non-empty library.", ErrorKind.BackupEmptyOverwrite);
+
+            if (hasItems || await db.TrackingStatuses.AnyAsync(s => !s.IsDefault, ct).ConfigureAwait(false))
+            {
+                try
+                {
+                    await LibraryMigrationBackup.BeforeReplaceAsync(db, paths.BackupsPath, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Could not create a verified recovery copy before replace");
+                    return Result<ImportBatch>.Failure("Recovery backup failed.", ErrorKind.RecoveryBackupFailed);
+                }
+            }
         }
 
-        // Overwrite deletes everything before inserting; a single fast DB-only transaction
-        // keeps the user's library intact if the insert phase fails, without holding
-        // SQLite write locks during network cover downloads.
-        await using var transaction = db.Database.IsRelational()
-            ? await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false)
-            : null;
-
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         if (mode == ImportMode.Overwrite)
+        {
+            if (ReadDataVersion(db) != version)
+                return Result<ImportBatch>.Failure("Library changed during backup.", ErrorKind.LocalData);
             await ClearLibraryAsync(db, ct).ConfigureAwait(false);
+        }
 
         var statusMap = await EnsureStatusesAsync(db, backup.Statuses ?? [], ct).ConfigureAwait(false);
 
@@ -271,9 +291,16 @@ public sealed class ExportService(
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
-        if (transaction is not null)
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
         return Result<ImportBatch>.Success(batch);
+    }
+
+    private static long ReadDataVersion(LibraryDbContext db)
+    {
+        using var command = db.Database.GetDbConnection().CreateCommand();
+        command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+        command.CommandText = "PRAGMA data_version";
+        return (long)command.ExecuteScalar()!;
     }
 
     /// <summary>Overwrite: removes every item (with its snapshot, progress, notes and overrides) and the custom statuses.</summary>

@@ -94,7 +94,7 @@ public partial class App : Application
         {
             AppLogger.Fatal(ex, "Startup failed");
             System.Windows.MessageBox.Show(
-                LocalizationManager.Get("App_StartupFailed"),
+                LocalizationManager.Get(ex is RecoveryBackupException ? "Error_RecoveryBackupFailed" : "App_StartupFailed"),
                 "AniMan", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             Shutdown(1);
         }
@@ -218,6 +218,9 @@ public partial class App : Application
         return services.BuildServiceProvider();
     }
 
+    private sealed class RecoveryBackupException(Exception cause)
+        : IOException("Could not verify the pre-update library backup.", cause);
+
     private static async Task RunMigrationsAsync()
     {
         var catalogFactory = Services.GetRequiredService<IDbContextFactory<CatalogDbContext>>();
@@ -235,9 +238,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            // A failed copy must not lock the user out of the app; the migrations themselves
-            // are covered by tests that run them against populated older databases.
-            AppLogger.Error(ex, "Could not back up the library before the update; migrating anyway");
+            throw new RecoveryBackupException(ex);
         }
         await library.Database.MigrateAsync();
     }

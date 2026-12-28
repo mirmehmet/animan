@@ -365,4 +365,5 @@
   <data name="Settings_ImportReplaceConfirmButton" xml:space="preserve"><value>Yes, replace</value></data>
   <data name="Notify_ImportRunningTitle" xml:space="preserve"><value>Import in progress</value></data>
   <data name="Notify_ImportRunningMessage" xml:space="preserve"><value>You can close the window once it has finished.</value></data>
+  <data name="Error_RecoveryBackupFailed" xml:space="preserve"><value>The recovery backup could not be created or verified. The operation stopped before changing your library. Check available disk space and write permissions for the backup folder.</value></data>
 </root>

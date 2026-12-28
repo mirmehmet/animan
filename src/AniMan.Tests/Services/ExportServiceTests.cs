@@ -37,7 +37,7 @@ public class ExportServiceTests : IDisposable
             new StubHttpHandler().Factory(),
             _paths, NullLogger<CoverStore>.Instance);
 
-        return new ExportService(_factory, coverStore, NullLogger<ExportService>.Instance);
+        return new ExportService(_factory, coverStore, _paths, NullLogger<ExportService>.Instance);
     }
 
     private LibraryDbContext CreateDb() => _factory.CreateDbContext();
@@ -608,7 +608,7 @@ public class ExportServiceTests : IDisposable
         var coverStore = new CoverStore(
             Mock.Of<IHttpClientFactory>(f => f.CreateClient("covers") == new HttpClient(handler)),
             _paths, NullLogger<CoverStore>.Instance);
-        var svc = new ExportService(_factory, coverStore, NullLogger<ExportService>.Instance);
+        var svc = new ExportService(_factory, coverStore, _paths, NullLogger<ExportService>.Instance);
 
         var result = await svc.ImportAsync(_tempFile, ImportMode.Overwrite);
 
@@ -646,7 +646,7 @@ public class ExportServiceTests : IDisposable
         var coverStore = new CoverStore(
             Mock.Of<IHttpClientFactory>(f => f.CreateClient("covers") == offline),
             _paths, NullLogger<CoverStore>.Instance);
-        return new ExportService(_factory, coverStore, NullLogger<ExportService>.Instance);
+        return new ExportService(_factory, coverStore, _paths, NullLogger<ExportService>.Instance);
     }
 
     private sealed class OfflineHandler : HttpMessageHandler
