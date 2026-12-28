@@ -38,8 +38,15 @@ public partial class DetailViewModel : ObservableObject
     /// <summary>Cancelled when the page is left or a new title is loaded into it.</summary>
     private CancellationTokenSource _loadCts = new();
 
-    private int? _pendingStatusId;
-    private bool _isSavingStatus;
+    private sealed class StatusQueue
+    {
+        public int? Pending { get; set; }
+        public bool Saving { get; set; }
+    }
+
+    private StatusQueue _statusQueue = new();
+    private int _progressRead;
+    private int _seriesSaveVersion;
 
     private int _previewMalId;
     private MediaType _previewMediaType;
@@ -87,7 +94,8 @@ public partial class DetailViewModel : ObservableObject
     [ObservableProperty] private IReadOnlyList<string> _genres = [];
     [ObservableProperty] private ObservableCollection<StreamingBadgeViewModel> _streamingPlatforms = [];
 
-    public bool HasUnsavedSeriesNote => !IsPreviewMode && _noteSession.HasUnsavedSeriesNote;
+    public bool HasUnsavedSeriesNote => !IsPreviewMode &&
+        (_noteSession.HasUnsavedSeriesNote || SaveSeriesNoteCommand.IsRunning);
     public bool HasUnsavedItemNoteDrafts => !IsPreviewMode && _noteSession.HasUnsavedItemDrafts;
     public bool HasStreamingPlatforms => StreamingPlatforms.Count > 0;
     /// <summary>Shown when there is a list to track: a known total, or rows built without one (B3).</summary>
@@ -168,6 +176,7 @@ public partial class DetailViewModel : ObservableObject
         _lastArgs = args;
         BackLabel = args.BackLabel ?? string.Empty;
         var ct = BeginLoad();
+        IsLoading = true;
 
         try
         {
@@ -179,6 +188,7 @@ public partial class DetailViewModel : ObservableObject
 
             // Check if already in library (navigated from Discover)
             var found = await _tracking.FindItemIdAsync(args.MalId, args.MediaType, ct);
+            ct.ThrowIfCancellationRequested();
             if (found is { IsSuccess: true, Value: int itemId })
             {
                 await InitializeAsync(itemId, ct);
@@ -190,6 +200,10 @@ public partial class DetailViewModel : ObservableObject
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // The page was left before the title finished loading.
+        }
+        finally
+        {
+            if (ct == _loadCts.Token) IsLoading = false;
         }
     }
 
@@ -212,6 +226,9 @@ public partial class DetailViewModel : ObservableObject
         _loadCts.Cancel();
         _loadCts.Dispose();
         _loadCts = new CancellationTokenSource();
+        _statusQueue = new();
+        _ratingWrite = null;
+        CoverImage = null;
         return _loadCts.Token;
     }
 
@@ -242,6 +259,7 @@ public partial class DetailViewModel : ObservableObject
             LoadSeriesNote();
             Genres = NameList.Parse(MediaSnapshot?.Genres);
             await LoadProgressAsync();
+            ct.ThrowIfCancellationRequested();
             if (IsManga)
                 BuildRows();
             else
@@ -249,7 +267,7 @@ public partial class DetailViewModel : ObservableObject
         }
         finally
         {
-            IsLoading = false;
+            if (ct == _loadCts.Token) IsLoading = false;
         }
     }
 
@@ -261,10 +279,12 @@ public partial class DetailViewModel : ObservableObject
     public async Task<Result> AddToLibraryAndReloadAsync(int malId, MediaType mediaType, int statusId)
     {
         IsAddingToLibrary = true;
+        var preview = _loadCts.Token;
         try
         {
             var result = await _snapshot.SnapshotAsync(malId, mediaType, statusId);
             if (!result.IsSuccess) return Result.Failure(result.Error!, result.Kind);
+            if (preview.IsCancellationRequested) return Result.Success();
 
             // The item is saved; reloading it is display work that leaving the page may cut short.
             // From now on the page shows the library item, so "Try again" must load that.
@@ -295,7 +315,9 @@ public partial class DetailViewModel : ObservableObject
     [RelayCommand]
     private async Task ToggleFavoriteAsync()
     {
+        var ct = _loadCts.Token;
         var result = await _tracking.ToggleFavoriteAsync(LibraryItemId);
+        if (ct.IsCancellationRequested) return;
         if (!result.IsSuccess)
         {
             ActionFailed?.Invoke(this, new ActionFailedEventArgs("Notify_FavoriteFailed", result.Kind));
@@ -319,18 +341,24 @@ public partial class DetailViewModel : ObservableObject
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task UpdateStatusAsync(int statusId)
     {
-        _pendingStatusId = statusId;
-        if (_isSavingStatus) return; // the running save picks the newest choice up
+        // Keep pending choices attached to their original title across navigation.
+        var queue = _statusQueue;
+        var itemId = LibraryItemId;
+        var saved = CurrentStatusId;
+        queue.Pending = statusId;
+        if (queue.Saving) return; // the running save picks the newest choice up
 
-        _isSavingStatus = true;
+        queue.Saving = true;
         try
         {
-            while (_pendingStatusId is int desired)
+            while (queue.Pending is int desired)
             {
-                _pendingStatusId = null;
-                if (desired == CurrentStatusId) continue;
+                queue.Pending = null;
+                if (desired == saved) continue;
 
-                var result = await _tracking.UpdateStatusAsync(LibraryItemId, desired);
+                var result = await _tracking.UpdateStatusAsync(itemId, desired);
+                if (result.IsSuccess) saved = desired;
+                if (queue != _statusQueue) continue;
                 if (result.IsSuccess)
                 {
                     CurrentStatusId = desired;
@@ -351,37 +379,60 @@ public partial class DetailViewModel : ObservableObject
         }
         finally
         {
-            _isSavingStatus = false;
+            queue.Saving = false;
             // The clicked pill checked itself; put the selection back on the saved status.
-            OnPropertyChanged(nameof(CurrentStatusId));
+            if (queue == _statusQueue) OnPropertyChanged(nameof(CurrentStatusId));
         }
     }
 
-    [RelayCommand]
+    // Only the last request updates the binding. The write chain itself must never
+    // wait for the dispatcher, because window close may synchronously drain it.
+    private sealed record RatingWrite(Result Result, decimal? Saved, bool ClearedLegacyScore);
+    private Task<RatingWrite>? _ratingWrite;
+    private decimal? _requestedRating;
+    public bool HasPendingRating => _ratingWrite is not null;
+
+    private Task<RatingWrite> QueueRating(decimal? rating)
+    {
+        if (_ratingWrite is not null && rating == _requestedRating) return _ratingWrite;
+        _requestedRating = rating;
+        return _ratingWrite = WriteRatingAsync(_ratingWrite, LibraryItemId, UserRating, rating);
+    }
+
+    private async Task<RatingWrite> WriteRatingAsync(
+        Task<RatingWrite>? previous, int id, decimal? saved, decimal? rating)
+    {
+        var prior = previous is null ? null : await previous.ConfigureAwait(false);
+        if (prior is not null) saved = prior.Saved;
+        var result = saved == rating
+            ? Result.Success()
+            : await _tracking.SetRatingAsync(id, rating).ConfigureAwait(false);
+        return new(result, result.IsSuccess ? rating : saved,
+            prior?.ClearedLegacyScore == true || (result.IsSuccess && rating is null));
+    }
+
+    private void ApplyRating(RatingWrite write)
+    {
+        _ratingWrite = null;
+        UserRating = write.Saved;
+        if (Item is null) return;
+        Item.UserRating = write.Saved;
+        if (write.ClearedLegacyScore) Item.Score = null;
+    }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task SetRatingAsync(string? ratingText)
     {
-        if (!RatingParser.TryParse(ratingText, out var parsed))
+        if (!RatingParser.TryParse(ratingText, out var rating) || IsPreviewMode || LibraryItemId <= 0)
             return;
+        if (!HasPendingRating && rating == UserRating) return;
 
-        if (parsed == UserRating)
-            return;
-
-        var result = await _tracking.SetRatingAsync(LibraryItemId, parsed);
-        if (result.IsSuccess)
-        {
-            UserRating = parsed;
-            if (Item is not null)
-            {
-                Item.UserRating = parsed;
-                if (parsed is null)
-                    Item.Score = null;
-            }
-        }
-        else
-        {
-            // The page puts the box back to the saved rating after this returns.
-            ActionFailed?.Invoke(this, new ActionFailedEventArgs("Notify_RatingSaveFailed", result.Kind));
-        }
+        var pending = QueueRating(rating);
+        var write = await pending;
+        if (pending != _ratingWrite) return;
+        ApplyRating(write);
+        if (!write.Result.IsSuccess)
+            ActionFailed?.Invoke(this, new ActionFailedEventArgs("Notify_RatingSaveFailed", write.Result.Kind));
     }
 
     [RelayCommand]
@@ -402,7 +453,10 @@ public partial class DetailViewModel : ObservableObject
         if (IsPreviewMode || LibraryItemId <= 0)
             return;
 
+        var load = _loadCts;
+        var version = ++_seriesSaveVersion;
         var result = await _noteSession.SaveSeriesAsync();
+        if (load != _loadCts || version != _seriesSaveVersion) return;
         if (result.IsSuccess)
         {
             SeriesNoteErrorMessage = null;
@@ -425,6 +479,8 @@ public partial class DetailViewModel : ObservableObject
         if (!HasUnsavedSeriesNote)
             return Result.Success();
 
+        // The dispatcher may still have the outcome of an earlier save queued.
+        ++_seriesSaveVersion;
         var result = _noteSession.SaveSeriesBlocking();
         if (result.IsSuccess)
         {
@@ -439,25 +495,25 @@ public partial class DetailViewModel : ObservableObject
     }
 
     /// <summary>Saves a rating synchronously, for app shutdown (see <see cref="SaveSeriesNoteBlocking"/>).</summary>
-    public void SaveRatingBlocking(decimal? rating)
+    public Result SaveRatingBlocking(decimal? rating)
     {
-        if (IsPreviewMode || LibraryItemId <= 0 || rating == UserRating) return;
-        if (_tracking.SetRatingAsync(LibraryItemId, rating).GetAwaiter().GetResult().IsSuccess)
-        {
-            UserRating = rating;
-            if (Item is not null)
-            {
-                Item.UserRating = rating;
-                if (rating is null)
-                    Item.Score = null;
-            }
-        }
+        if (IsPreviewMode || LibraryItemId <= 0 || (!HasPendingRating && rating == UserRating))
+            return Result.Success();
+
+        var write = QueueRating(rating).GetAwaiter().GetResult();
+        ApplyRating(write);
+        return write.Result;
     }
+
+    public Result FinishPendingRatingBlocking() =>
+        HasPendingRating ? SaveRatingBlocking(_requestedRating) : Result.Success();
 
     [RelayCommand]
     private async Task ReSnapshotAsync()
     {
+        var ct = _loadCts.Token;
         var result = await _snapshot.ReSnapshotAsync(LibraryItemId);
+        if (ct.IsCancellationRequested) return;
         if (!result.IsSuccess)
         {
             ActionFailed?.Invoke(this, new ActionFailedEventArgs("Notify_RefreshFailed", result.Kind));
@@ -467,6 +523,7 @@ public partial class DetailViewModel : ObservableObject
         // Re-read the item: the rows are rebuilt from its progress and notes, and the copy
         // loaded when the page opened does not know about marks made since then.
         var fresh = await _tracking.GetItemAsync(LibraryItemId);
+        if (ct.IsCancellationRequested) return;
         if (fresh.IsSuccess)
             Item = fresh.Value!;
         if (Item is not null)
@@ -476,6 +533,7 @@ public partial class DetailViewModel : ObservableObject
         Genres = NameList.Parse(MediaSnapshot?.Genres);
         LoadCoverImage();
         await LoadProgressAsync();
+        if (ct.IsCancellationRequested) return;
 
         if (IsManga)
         {
@@ -483,7 +541,6 @@ public partial class DetailViewModel : ObservableObject
         }
         else if (Item is not null)
         {
-            var ct = _loadCts.Token;
             try
             {
                 await LoadEpisodesAndExtrasAsync(forceStreaming: true, ct);
@@ -585,7 +642,7 @@ public partial class DetailViewModel : ObservableObject
         }
         finally
         {
-            IsLoading = false;
+            if (ct == _loadCts.Token) IsLoading = false;
         }
     }
 
@@ -674,7 +731,7 @@ public partial class DetailViewModel : ObservableObject
     {
         try
         {
-            if (await Imaging.CoverImageLoader.FromUrlAsync(_httpClientFactory, url, PreviewDecodeWidth, ct) is { } image)
+            if (await Imaging.CoverImageLoader.FromUrlAsync(_httpClientFactory, url, PreviewDecodeWidth, ct) is { } image && !ct.IsCancellationRequested)
                 CoverImage = image;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -696,8 +753,10 @@ public partial class DetailViewModel : ObservableObject
 
     private async Task LoadProgressAsync()
     {
+        var ct = _loadCts.Token;
+        var read = ++_progressRead;
         var result = await _tracking.GetProgressAsync(LibraryItemId);
-        if (!result.IsSuccess) return;
+        if (ct.IsCancellationRequested || read != _progressRead || !result.IsSuccess) return;
         WatchedCount = result.Value!.Watched;
         TotalCount = result.Value.Total;
     }
@@ -857,8 +916,11 @@ public partial class DetailViewModel : ObservableObject
     {
         try
         {
+            var ct = _loadCts.Token;
+            if (ct.IsCancellationRequested || e.Row.LibraryItemId != LibraryItemId) return;
             EnsureNextChapterRow();
             await LoadProgressAsync();
+            if (ct.IsCancellationRequested) return;
 
             if (e.Tracking.AutoCompleteNeeded && e.Row.IsDone)
                 await HandleAutoCompleteIfNeededAsync(e.Row.LibraryItemId, autoCompleteNeeded: true);
@@ -873,8 +935,9 @@ public partial class DetailViewModel : ObservableObject
     {
         try
         {
-            await MarkUpToAsync(row.Number);
+            if (row.LibraryItemId == LibraryItemId) await MarkUpToAsync(row.Number);
         }
+        catch (OperationCanceledException ex) when (ex.CancellationToken.IsCancellationRequested) { }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Mark-up-to-here failed for item {Id}", LibraryItemId);
@@ -892,6 +955,7 @@ public partial class DetailViewModel : ObservableObject
             if (await MarkUpToAsync(target))
                 ChapterJumpText = string.Empty;
         }
+        catch (OperationCanceledException ex) when (ex.CancellationToken.IsCancellationRequested) { }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Jump to chapter failed for item {Id}", LibraryItemId);
@@ -914,6 +978,7 @@ public partial class DetailViewModel : ObservableObject
     /// <returns><c>true</c> when saved; <c>false</c> when the user cancelled or the save failed.</returns>
     private async Task<bool> MarkUpToAsync(int target)
     {
+        var ct = _loadCts.Token;
         var outcome = await ProgressMarkWorkflow.MarkUpToAsync(
             LibraryItemId,
             target,
@@ -922,7 +987,11 @@ public partial class DetailViewModel : ObservableObject
             _progressGate,
             ConfirmClearLaterProgress,
             listedTotal: Rows.Count,
-            onSavedUnderGate: SyncRowsAfterMarkUpTo);
+            onSavedUnderGate: number =>
+            {
+                if (!ct.IsCancellationRequested) SyncRowsAfterMarkUpTo(number);
+            }, ct: ct);
+        if (ct.IsCancellationRequested) return false;
 
         if (outcome.Outcome == MarkUpToOutcome.Cancelled)
             return false;
@@ -935,6 +1004,7 @@ public partial class DetailViewModel : ObservableObject
 
         await LoadProgressAsync();
 
+        if (ct.IsCancellationRequested) return false;
         if (outcome.Tracking!.AutoCompleteNeeded)
             await HandleAutoCompleteIfNeededAsync(LibraryItemId, autoCompleteNeeded: true);
         return true;
@@ -973,7 +1043,9 @@ public partial class DetailViewModel : ObservableObject
 
     public async Task<Result> SaveItemNoteAsync(int? episodeNumber, int? chapterNumber, string content)
     {
+        var load = _loadCts;
         var result = await _noteSession.SaveItemNoteAsync(episodeNumber, chapterNumber, content);
+        if (load != _loadCts && result.IsSuccess) return Result.Success();
         if (!result.IsSuccess)
             return Result.Failure(result.Error ?? "Failed to save note.", result.Kind);
 

@@ -24,6 +24,7 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
     private readonly INavigationService _navigationService;
     private readonly DetailNavigator _detailNavigator;
     private readonly ILogger<DetailPage> _logger;
+    private bool _retryRatingOnClose;
 
     public DetailPage(
         DetailViewModel viewModel,
@@ -56,10 +57,10 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
             if (DataContext is not DetailViewModel vm || vm.IsPreviewMode || vm.LibraryItemId <= 0)
                 return false;
 
-            if (vm.HasUnsavedSeriesNote || vm.HasUnsavedItemNoteDrafts)
+            if (vm.HasPendingRating || vm.HasUnsavedSeriesNote || vm.HasUnsavedItemNoteDrafts)
                 return true;
 
-            return RatingTextBox.IsKeyboardFocusWithin &&
+            return (_retryRatingOnClose || RatingTextBox.IsKeyboardFocusWithin) &&
                    RatingParser.TryParse(RatingTextBox.Text, out var parsed) &&
                    parsed != vm.UserRating;
         }
@@ -70,7 +71,7 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
         if (DataContext is not DetailViewModel vm || vm.IsPreviewMode || vm.LibraryItemId <= 0)
             return;
 
-        if (RatingParser.TryParse(RatingTextBox.Text, out var parsed) && parsed != vm.UserRating)
+        if (RatingParser.TryParse(RatingTextBox.Text, out var parsed) && (vm.HasPendingRating || parsed != vm.UserRating))
             await CommitRatingAsync(RatingTextBox);
 
         await vm.SaveSeriesNoteCommand.ExecuteAsync(null);
@@ -86,10 +87,16 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
         if (DataContext is not DetailViewModel vm || vm.IsPreviewMode || vm.LibraryItemId <= 0)
             return Result.Success();
 
-        if (RatingParser.TryParse(RatingTextBox.Text, out var parsed))
-            vm.SaveRatingBlocking(parsed);
-
+        var ratingText = RatingTextBox.Text;
+        var ratingResult = RatingParser.TryParse(ratingText, out var parsed)
+            ? vm.SaveRatingBlocking(parsed)
+            : vm.FinishPendingRatingBlocking();
+        _retryRatingOnClose = !ratingResult.IsSuccess;
+        if (_retryRatingOnClose)
+            RatingTextBox.SetCurrentValue(SWC.TextBox.TextProperty, ratingText);
         var noteResult = vm.SaveSeriesNoteBlocking();
+        if (!ratingResult.IsSuccess)
+            return ratingResult;
         if (!noteResult.IsSuccess)
             return noteResult;
 
@@ -362,8 +369,10 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
         {
             if (DataContext is DetailViewModel vm)
             {
+                _retryRatingOnClose = false;
                 await vm.SetRatingCommand.ExecuteAsync(tb.Text);
-                BindingOperations.GetBindingExpression(tb, SWC.TextBox.TextProperty)?.UpdateTarget();
+                if (!_retryRatingOnClose && !vm.HasPendingRating && !tb.IsKeyboardFocusWithin)
+                    BindingOperations.GetBindingExpression(tb, SWC.TextBox.TextProperty)?.UpdateTarget();
             }
         }
         catch (Exception ex)

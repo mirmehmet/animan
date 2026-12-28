@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AniMan.ViewModelTests;
 
-public class DetailTests
+public partial class DetailTests
 {
     private readonly Mock<ITrackingService> _tracking = new(MockBehavior.Strict);
 
@@ -63,7 +63,7 @@ public class DetailTests
     {
         var vm = await OpenMangaAsync();
         vm.Rows.Should().HaveCount(10);
-        _tracking.Setup(t => t.CountMarkedAboveAsync(7, 5, default))
+        _tracking.Setup(t => t.CountMarkedAboveAsync(7, 5, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<LaterProgressSummary>.Success(new(1, 12)));
         ClearLaterProgressRequest? prompt = null;
         vm.ConfirmClearLaterProgress = request =>
@@ -85,7 +85,7 @@ public class DetailTests
     public Task FailedMarkCount_ReportsFailureWithoutWriting() => ViewModelTest.Run(async () =>
     {
         var vm = await OpenMangaAsync();
-        _tracking.Setup(t => t.CountMarkedAboveAsync(7, 5, default))
+        _tracking.Setup(t => t.CountMarkedAboveAsync(7, 5, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<LaterProgressSummary>.Failure("count", ErrorKind.LocalData));
         ActionFailedEventArgs? failure = null;
         vm.ActionFailed += (_, args) => failure = args;

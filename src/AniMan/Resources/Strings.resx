@@ -409,8 +409,8 @@
   <data name="Detail_UnsavedNoteLeaveContent" xml:space="preserve"><value>Your note couldn't be saved yet. Stay on this page to keep your text and try again, or leave without saving?</value></data>
   <data name="Detail_LeaveWithoutSaving" xml:space="preserve"><value>Leave without saving</value></data>
   <data name="Detail_StayOnPage" xml:space="preserve"><value>Stay</value></data>
-  <data name="Detail_UnsavedNoteCloseTitle" xml:space="preserve"><value>Note couldn't be saved</value></data>
-  <data name="Detail_UnsavedNoteCloseContent" xml:space="preserve"><value>Your note hasn't been saved yet. Stay to keep your text and try again, or close AniMan without saving?</value></data>
+  <data name="Detail_UnsavedNoteCloseTitle" xml:space="preserve"><value>Could not save changes</value></data>
+  <data name="Detail_UnsavedNoteCloseContent" xml:space="preserve"><value>Some changes are unsaved. Keep AniMan open to try again or close without saving?</value></data>
   <data name="Detail_CloseWithoutSaving" xml:space="preserve"><value>Close without saving</value></data>
   <data name="Notify_ImportRunningTitle" xml:space="preserve"><value>Import in progress</value></data>
   <data name="Notify_ImportRunningMessage" xml:space="preserve"><value>You can close the window once it has finished.</value></data>

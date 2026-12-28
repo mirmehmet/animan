@@ -21,6 +21,40 @@ public class LibraryTests
         }, 3);
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task OlderRefresh_CannotOverwriteNewLibraryVersion(bool dashboard) => ViewModelTest.Run(async () =>
+    {
+        var services = new TestServices();
+        var first = new TaskCompletionSource<Overview>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tracking = services.Tracking.Object;
+        var version = services.Version.Object;
+        services.Tracking.SetupSequence(t => t.GetLibraryOverviewAsync(MediaType.Anime, default))
+            .Returns(first.Task)
+            .ReturnsAsync(Overview.Success([Entry(MediaType.Anime, 2, "Latest")]));
+        services.Tracking.Setup(t => t.GetLibraryOverviewAsync(MediaType.Manga, default))
+            .ReturnsAsync(Overview.Success([]));
+        using var home = new DashboardViewModel(tracking, Mock.Of<ICatalogService>(),
+            Mock.Of<IHttpClientFactory>(), version);
+        var settings = services.Settings.Object;
+        var library = new AnimeLibraryViewModel(tracking, settings,
+            new LibraryLayoutViewModel(settings, services.Notices.Object), version);
+        var command = dashboard ? home.LoadLibraryCommand : library.LoadCommand;
+
+        var old = command.ExecuteAsync(null);
+        old.IsCompleted.Should().BeFalse();
+        services.Version.SetupGet(v => v.Current).Returns(1);
+        await command.ExecuteAsync(null);
+        first.SetResult(Overview.Success([Entry(MediaType.Anime, 1, "Old")]));
+        await old;
+
+        if (dashboard)
+            home.ContinueWatchingItems.Should().ContainSingle().Which.Id.Should().Be(2);
+        else
+            library.Items.Should().ContainSingle().Which.LibraryItemId.Should().Be(2);
+    });
+
+    [Theory]
     [InlineData(MediaType.Manga)]
     [InlineData(MediaType.Anime)]
     public Task FailedRefresh_PreservesFilteredCardsAndCountsUntilSuccessfulRetry(MediaType type) =>

@@ -409,8 +409,8 @@
   <data name="Detail_UnsavedNoteLeaveContent" xml:space="preserve"><value>Notun henüz kaydedilemedi. Metnini koruyup tekrar denemek için bu sayfada kalabilir ya da kaydetmeden ayrılabilirsin.</value></data>
   <data name="Detail_LeaveWithoutSaving" xml:space="preserve"><value>Kaydetmeden ayrıl</value></data>
   <data name="Detail_StayOnPage" xml:space="preserve"><value>Sayfada kal</value></data>
-  <data name="Detail_UnsavedNoteCloseTitle" xml:space="preserve"><value>Not kaydedilemedi</value></data>
-  <data name="Detail_UnsavedNoteCloseContent" xml:space="preserve"><value>Notun henüz kaydedilmedi. Metnini koruyup tekrar denemek için açık tutabilir ya da kaydetmeden kapatabilirsin.</value></data>
+  <data name="Detail_UnsavedNoteCloseTitle" xml:space="preserve"><value>Değişiklikler kaydedilemedi</value></data>
+  <data name="Detail_UnsavedNoteCloseContent" xml:space="preserve"><value>Kaydedilmemiş değişikliklerin var. Tekrar denemek için uygulamayı açık tutabilir ya da kaydetmeden kapatabilirsin.</value></data>
   <data name="Detail_CloseWithoutSaving" xml:space="preserve"><value>Kaydetmeden kapat</value></data>
   <data name="Notify_ImportRunningTitle" xml:space="preserve"><value>İçe aktarma sürüyor</value></data>
   <data name="Notify_ImportRunningMessage" xml:space="preserve"><value>Pencereyi işlem bitince kapatabilirsin.</value></data>
