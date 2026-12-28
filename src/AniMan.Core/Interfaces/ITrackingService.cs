@@ -8,6 +8,9 @@ public record ProgressInfo(int Watched, int Total);
 
 public record TrackingResult(bool AutoCompleteNeeded);
 
+/// <summary>Real database marks saved strictly above a target episode or chapter number.</summary>
+public sealed record LaterProgressSummary(int Count, int HighestNumber);
+
 /// <summary>
 /// A library title with its snapshot and status, but without progress rows: only the number
 /// of watched episodes (anime) or read chapters (manga).
@@ -32,6 +35,7 @@ public interface ITrackingService
     Task<Result<int>> CountAllItemsAsync(CancellationToken ct = default);
 
     Task<Result<LibraryItem>> GetItemAsync(int libraryItemId, CancellationToken ct = default);
+    Task<Result<LaterProgressSummary>> CountMarkedAboveAsync(int libraryItemId, int afterNumber, CancellationToken ct = default);
     Task<Result<TrackingResult>> SetEpisodeWatchedAsync(int libraryItemId, int episodeNumber, bool watched, CancellationToken ct = default);
     Task<Result<TrackingResult>> MarkUpToHereAsync(int libraryItemId, int episodeNumber, CancellationToken ct = default);
     Task<Result<TrackingResult>> SetChapterReadAsync(int libraryItemId, int chapterNumber, bool read, CancellationToken ct = default);

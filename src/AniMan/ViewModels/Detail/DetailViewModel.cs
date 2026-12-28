@@ -872,59 +872,54 @@ public partial class DetailViewModel : ObservableObject
 
     /// <summary>
     /// "Mark up to here" means exactly up to here: marks after the chosen number are removed,
-    /// with their dates. When there are such marks the user confirms first. The write holds the
-    /// progress gate, so it cannot interleave with a row toggle that is still saving.
+    /// with their dates. Counts real saved marks in the database (including any hidden beyond a
+    /// shrunk or unknown total) so nothing is cleared without explicit confirmation.
     /// </summary>
     /// <returns><c>true</c> when saved; <c>false</c> when the user cancelled or the save failed.</returns>
     private async Task<bool> MarkUpToAsync(int target)
     {
-        var later = Rows.Count(r => r.Number > target && r.IsDone);
-        if (later > 0)
-        {
-            var confirmed = ConfirmClearLaterProgress is { } confirm
-                            && await confirm(new ClearLaterProgressRequest(target, later, IsManga));
-            if (!confirmed) return false;
-        }
+        var outcome = await ProgressMarkWorkflow.MarkUpToAsync(
+            LibraryItemId,
+            target,
+            IsManga,
+            _tracking,
+            _progressGate,
+            ConfirmClearLaterProgress,
+            listedTotal: Rows.Count,
+            onSavedUnderGate: SyncRowsAfterMarkUpTo);
 
-        TrackingResult saved;
-        await _progressGate.WaitAsync();
-        try
-        {
-            var result = IsManga
-                ? await _tracking.MarkChaptersUpToAsync(LibraryItemId, target)
-                : await _tracking.MarkUpToHereAsync(LibraryItemId, target);
-            if (!result.IsSuccess)
-            {
-                OnProgressSaveFailed(this, result.Kind);
-                return false;
-            }
-            saved = result.Value!;
+        if (outcome.Outcome == MarkUpToOutcome.Cancelled)
+            return false;
 
-            // A jump past the listed chapters (ongoing manga) needs their rows first.
-            GrowRowsTo(target);
-
-            // Already persisted by the service — sync the checkboxes both ways without
-            // re-triggering writes: at/below the target done (dates kept), above it cleared.
-            // Still under the gate, so a queued row toggle sees the final state.
-            foreach (var r in Rows)
-            {
-                if (r.Number <= target)
-                    r.InitDone(true, r.DoneAt ?? DateTime.UtcNow);
-                else
-                    r.InitDone(false, null);
-            }
-            EnsureNextChapterRow();
-        }
-        finally
+        if (outcome.Outcome == MarkUpToOutcome.Failed)
         {
-            _progressGate.Release();
+            OnProgressSaveFailed(this, outcome.ErrorKind);
+            return false;
         }
 
         await LoadProgressAsync();
 
-        if (saved.AutoCompleteNeeded)
+        if (outcome.Tracking!.AutoCompleteNeeded)
             RequestAutoCompleteIfNeeded();
         return true;
+    }
+
+    private void SyncRowsAfterMarkUpTo(int target)
+    {
+        // A jump past the listed chapters (ongoing manga) needs their rows first.
+        GrowRowsTo(target);
+
+        // Already persisted by the service — sync the checkboxes both ways without
+        // re-triggering writes: at/below the target done (dates kept), above it cleared.
+        // Still under the gate, so a queued row toggle sees the final state.
+        foreach (var r in Rows)
+        {
+            if (r.Number <= target)
+                r.InitDone(true, r.DoneAt ?? DateTime.UtcNow);
+            else
+                r.InitDone(false, null);
+        }
+        EnsureNextChapterRow();
     }
 
     private void OnRowNoteRequested(object? sender, ProgressRowViewModel row)
@@ -1020,6 +1015,3 @@ public record NoteEditEventArgs(int? EpisodeNumber, int? ChapterNumber, string C
 
 /// <summary>A failed single action: <paramref name="TitleKey"/> is the snackbar's resx title.</summary>
 public record ActionFailedEventArgs(string TitleKey, ErrorKind Kind);
-
-/// <summary>"Mark up to <paramref name="Number"/>" would clear <paramref name="LaterMarks"/> later marks.</summary>
-public record ClearLaterProgressRequest(int Number, int LaterMarks, bool IsManga);

@@ -180,6 +180,47 @@ public sealed class TrackingService(
 
     // ── Episode/chapter progress ──────────────────────────────────────────────
 
+    public async Task<Result<LaterProgressSummary>> CountMarkedAboveAsync(
+        int libraryItemId, int afterNumber, CancellationToken ct = default)
+    {
+        if (afterNumber < 0)
+            return Result<LaterProgressSummary>.Failure("Progress number cannot be negative.");
+
+        try
+        {
+            await using var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var mediaType = await db.LibraryItems.AsNoTracking()
+                .Where(i => i.Id == libraryItemId)
+                .Select(i => (MediaType?)i.MediaType)
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            if (mediaType is null)
+                return Result<LaterProgressSummary>.Failure($"Item {libraryItemId} not found", ErrorKind.LocalData);
+
+            if (mediaType == MediaType.Manga)
+            {
+                var query = db.ChapterProgress.AsNoTracking()
+                    .Where(c => c.LibraryItemId == libraryItemId && c.ChapterNumber > afterNumber && c.IsRead);
+                var count = await query.CountAsync(ct).ConfigureAwait(false);
+                var highest = count > 0 ? await query.MaxAsync(c => c.ChapterNumber, ct).ConfigureAwait(false) : 0;
+                return Result<LaterProgressSummary>.Success(new LaterProgressSummary(count, highest));
+            }
+            else
+            {
+                var query = db.EpisodeProgress.AsNoTracking()
+                    .Where(e => e.LibraryItemId == libraryItemId && e.EpisodeNumber > afterNumber && e.IsWatched);
+                var count = await query.CountAsync(ct).ConfigureAwait(false);
+                var highest = count > 0 ? await query.MaxAsync(e => e.EpisodeNumber, ct).ConfigureAwait(false) : 0;
+                return Result<LaterProgressSummary>.Success(new LaterProgressSummary(count, highest));
+            }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "CountMarkedAbove failed for item {Id} after #{Number}", libraryItemId, afterNumber);
+            return Result<LaterProgressSummary>.Failure(LoadError, ErrorKind.LocalData);
+        }
+    }
+
     public Task<Result<TrackingResult>> SetEpisodeWatchedAsync(
         int libraryItemId, int episodeNumber, bool watched, CancellationToken ct = default)
     {

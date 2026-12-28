@@ -146,6 +146,8 @@
   <data name="Detail_ClearLaterContent" xml:space="preserve"><value>{1} episodes after episode {0} are marked as watched. Continuing removes those marks and their watch dates.</value></data>
   <data name="Detail_ClearLaterContentManga" xml:space="preserve"><value>{1} chapters after chapter {0} are marked as read. Continuing removes those marks and their read dates.</value></data>
   <data name="Detail_ClearLaterConfirm" xml:space="preserve"><value>Clear marks</value></data>
+  <data name="Detail_ClearLaterHiddenNote" xml:space="preserve"><value>Some saved progress is beyond the current list of {0} episodes (highest: episode {1}).</value></data>
+  <data name="Detail_ClearLaterHiddenNoteManga" xml:space="preserve"><value>Some saved progress is beyond the current list of {0} chapters (highest: chapter {1}).</value></data>
   <data name="Detail_UnknownLinkTitle" xml:space="preserve"><value>Open this link?</value></data>
   <data name="Detail_UnknownLinkContent" xml:space="preserve"><value>The "{0}" link goes to {1}, which is not a streaming service AniMan knows. Open it only if you trust this site.</value></data>
   <data name="Detail_UnknownLinkConfirm" xml:space="preserve"><value>Open</value></data>

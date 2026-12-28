@@ -112,11 +112,20 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
     {
         try
         {
+            var message = string.Format(LocalizationManager.Culture,
+                LocalizationManager.Get(request.IsManga ? "Detail_ClearLaterContentManga" : "Detail_ClearLaterContent"),
+                request.Number, request.LaterMarks);
+
+            if (request.HiddenAboveTotal is { } listed)
+            {
+                message += Environment.NewLine + Environment.NewLine + string.Format(LocalizationManager.Culture,
+                    LocalizationManager.Get(request.IsManga ? "Detail_ClearLaterHiddenNoteManga" : "Detail_ClearLaterHiddenNote"),
+                    listed, request.HighestMarked);
+            }
+
             return await _dialogs.ConfirmAsync(
                 LocalizationManager.Get("Detail_ClearLaterTitle"),
-                string.Format(LocalizationManager.Culture,
-                    LocalizationManager.Get(request.IsManga ? "Detail_ClearLaterContentManga" : "Detail_ClearLaterContent"),
-                    request.Number, request.LaterMarks),
+                message,
                 LocalizationManager.Get("Detail_ClearLaterConfirm"));
         }
         catch (Exception ex)
