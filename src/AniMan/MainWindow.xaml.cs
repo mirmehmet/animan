@@ -15,12 +15,16 @@ public partial class MainWindow : FluentWindow
     private readonly DiscoverViewModel _discoverViewModel;
     private readonly BusyOverlayViewModel _busyOverlay;
     private readonly Navigation.DetailNavigator _detailNavigator;
+    private readonly Views.Dialogs.IAppDialogs _dialogs;
     private readonly ISnackbarService _snackbar;
     private readonly ILogger<MainWindow> _logger;
+    private bool _allowCloseWithoutSaving;
+    private bool _closePromptOpen;
 
     public MainWindow(
         INavigationService navigationService,
         IContentDialogService contentDialogService,
+        Views.Dialogs.IAppDialogs dialogs,
         ISnackbarService snackbarService,
         ISettingsService settingsService,
         DiscoverViewModel discoverViewModel,
@@ -41,6 +45,7 @@ public partial class MainWindow : FluentWindow
         _discoverViewModel = discoverViewModel;
         _busyOverlay = busyOverlay;
         _detailNavigator = detailNavigator;
+        _dialogs = dialogs;
         _snackbar = snackbarService;
         _logger = logger;
         navigationService.SetNavigationControl(RootNavigation);
@@ -102,6 +107,9 @@ public partial class MainWindow : FluentWindow
             return;
         }
 
+        if (_allowCloseWithoutSaving)
+            return;
+
         // Saved synchronously: during Application.Shutdown (Windows sign-out, restart after an
         // import) a cancelled Closing is ignored, so an async save could be cut off and lose
         // the user's unsaved note. A local SQLite write is fast enough to block for.
@@ -112,11 +120,50 @@ public partial class MainWindow : FluentWindow
 
         try
         {
-            detailPage.FlushPendingEditsBlocking();
+            var flushed = detailPage.FlushPendingEditsBlocking();
+            if (!flushed.IsSuccess)
+            {
+                e.Cancel = true;
+                _ = PromptUnsavedNoteCloseAsync(flushed.Kind);
+            }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to save pending detail edits on window close");
+            e.Cancel = true;
+            _ = PromptUnsavedNoteCloseAsync(Core.Common.ErrorKind.LocalData);
+        }
+    }
+
+    private async Task PromptUnsavedNoteCloseAsync(Core.Common.ErrorKind kind)
+    {
+        if (_closePromptOpen) return;
+        _closePromptOpen = true;
+        try
+        {
+            var message = Localization.ErrorText.For(kind)
+                + Environment.NewLine + Environment.NewLine
+                + Localization.LocalizationManager.Get("Detail_UnsavedNoteCloseContent");
+
+            var closeAnyway = await _dialogs.ConfirmAsync(
+                Localization.LocalizationManager.Get("Detail_UnsavedNoteCloseTitle"),
+                message,
+                Localization.LocalizationManager.Get("Detail_CloseWithoutSaving"),
+                Localization.LocalizationManager.Get("Detail_StayOnPage"));
+
+            if (closeAnyway)
+            {
+                _allowCloseWithoutSaving = true;
+                Close();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unsaved note close prompt failed");
+        }
+        finally
+        {
+            _closePromptOpen = false;
         }
     }
 }

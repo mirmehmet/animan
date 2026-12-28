@@ -292,6 +292,24 @@
                 <ctrl:NoteEditor Text="{Binding SeriesNote, UpdateSourceTrigger=PropertyChanged}"
                                  PlaceholderText="{loc:Loc Detail_NotesPlaceholder}"
                                  EditFinished="OnSeriesNoteEditFinished"/>
+                <Grid Margin="0,6,0,0"
+                      Visibility="{Binding HasSeriesNoteError, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding SeriesNoteErrorMessage}"
+                               Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center"
+                               Margin="0,0,12,0"/>
+                    <ui:Button Grid.Column="1"
+                               Content="{loc:Loc Common_Retry}"
+                               Appearance="Secondary"
+                               Command="{Binding SaveSeriesNoteCommand}"/>
+                </Grid>
             </StackPanel>
 
             <!-- Episode (anime) or chapter (manga) list, library mode -->

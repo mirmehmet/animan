@@ -404,6 +404,14 @@
   <data name="Settings_DeleteAllDataResultRecoveryPartial" xml:space="preserve"><value>Automatic recovery backups: {0} deleted, {1} could not be deleted.</value></data>
   <data name="Settings_DeleteAllDataResultKeptWithRecovery" xml:space="preserve"><value>Kept: app preferences, {0} automatic recovery backups, and any backups you exported.</value></data>
   <data name="Settings_DeleteAllDataResultKeptDefault" xml:space="preserve"><value>Kept: app preferences and any backups you exported.</value></data>
+  <data name="Notify_NoteSaveFailed" xml:space="preserve"><value>Couldn't save note</value></data>
+  <data name="Detail_UnsavedNoteLeaveTitle" xml:space="preserve"><value>Unsaved note</value></data>
+  <data name="Detail_UnsavedNoteLeaveContent" xml:space="preserve"><value>Your note couldn't be saved yet. Stay on this page to keep your text and try again, or leave without saving?</value></data>
+  <data name="Detail_LeaveWithoutSaving" xml:space="preserve"><value>Leave without saving</value></data>
+  <data name="Detail_StayOnPage" xml:space="preserve"><value>Stay</value></data>
+  <data name="Detail_UnsavedNoteCloseTitle" xml:space="preserve"><value>Note couldn't be saved</value></data>
+  <data name="Detail_UnsavedNoteCloseContent" xml:space="preserve"><value>Your note hasn't been saved yet. Stay to keep your text and try again, or close AniMan without saving?</value></data>
+  <data name="Detail_CloseWithoutSaving" xml:space="preserve"><value>Close without saving</value></data>
   <data name="Notify_ImportRunningTitle" xml:space="preserve"><value>Import in progress</value></data>
   <data name="Notify_ImportRunningMessage" xml:space="preserve"><value>You can close the window once it has finished.</value></data>
   <data name="Error_RecoveryBackupFailed" xml:space="preserve"><value>The recovery backup could not be created or verified. The operation stopped before changing your library. Check available disk space and write permissions for the backup folder.</value></data>

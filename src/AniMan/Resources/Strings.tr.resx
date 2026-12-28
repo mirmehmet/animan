@@ -404,6 +404,14 @@
   <data name="Settings_DeleteAllDataResultRecoveryPartial" xml:space="preserve"><value>Otomatik kurtarma yedekleri: {0} silindi, {1} silinemedi.</value></data>
   <data name="Settings_DeleteAllDataResultKeptWithRecovery" xml:space="preserve"><value>Korunanlar: uygulama tercihleri, {0} otomatik kurtarma yedeği ve dışa aktardığın yedekler.</value></data>
   <data name="Settings_DeleteAllDataResultKeptDefault" xml:space="preserve"><value>Korunanlar: uygulama tercihleri ve dışa aktardığın yedekler.</value></data>
+  <data name="Notify_NoteSaveFailed" xml:space="preserve"><value>Not kaydedilemedi</value></data>
+  <data name="Detail_UnsavedNoteLeaveTitle" xml:space="preserve"><value>Kaydedilmemiş not var</value></data>
+  <data name="Detail_UnsavedNoteLeaveContent" xml:space="preserve"><value>Notun henüz kaydedilemedi. Metnini koruyup tekrar denemek için bu sayfada kalabilir ya da kaydetmeden ayrılabilirsin.</value></data>
+  <data name="Detail_LeaveWithoutSaving" xml:space="preserve"><value>Kaydetmeden ayrıl</value></data>
+  <data name="Detail_StayOnPage" xml:space="preserve"><value>Sayfada kal</value></data>
+  <data name="Detail_UnsavedNoteCloseTitle" xml:space="preserve"><value>Not kaydedilemedi</value></data>
+  <data name="Detail_UnsavedNoteCloseContent" xml:space="preserve"><value>Notun henüz kaydedilmedi. Metnini koruyup tekrar denemek için açık tutabilir ya da kaydetmeden kapatabilirsin.</value></data>
+  <data name="Detail_CloseWithoutSaving" xml:space="preserve"><value>Kaydetmeden kapat</value></data>
   <data name="Notify_ImportRunningTitle" xml:space="preserve"><value>İçe aktarma sürüyor</value></data>
   <data name="Notify_ImportRunningMessage" xml:space="preserve"><value>Pencereyi işlem bitince kapatabilirsin.</value></data>
   <data name="Error_RecoveryBackupFailed" xml:space="preserve"><value>Kurtarma yedeği oluşturulamadı veya doğrulanamadı. Kütüphane değiştirilmeden işlem durduruldu. Disk alanını ve yedek klasörünün yazma izinlerini kontrol et.</value></data>

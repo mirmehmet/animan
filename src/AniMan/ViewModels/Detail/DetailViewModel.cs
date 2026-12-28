@@ -29,7 +29,7 @@ public partial class DetailViewModel : ObservableObject
     private readonly ICatalogService _catalog;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<DetailViewModel> _logger;
-    private Task? _activeNoteSave;
+    private readonly NoteSaveSession _noteSession;
 
     /// <summary>One progress write at a time for this title: row toggles and "mark up to here".</summary>
     private readonly SemaphoreSlim _progressGate = new(1, 1);
@@ -56,8 +56,12 @@ public partial class DetailViewModel : ObservableObject
     [ObservableProperty] private int _watchedCount;
     [ObservableProperty] private int _totalCount;
     [ObservableProperty] private string _seriesNote = string.Empty;
-    private string _lastSavedSeriesNote = string.Empty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSeriesNoteError))]
+    private string? _seriesNoteErrorMessage;
     [ObservableProperty] private bool _isLoading;
+
+    public bool HasSeriesNoteError => !string.IsNullOrEmpty(SeriesNoteErrorMessage);
 
     /// <summary>Why the title could not be loaded; null while it loaded (or is loading). The page then shows only the error.</summary>
     [ObservableProperty]
@@ -78,7 +82,8 @@ public partial class DetailViewModel : ObservableObject
     [ObservableProperty] private IReadOnlyList<string> _genres = [];
     [ObservableProperty] private ObservableCollection<StreamingBadgeViewModel> _streamingPlatforms = [];
 
-    public bool HasUnsavedSeriesNote => !IsPreviewMode && LibraryItemId > 0 && SeriesNote != _lastSavedSeriesNote;
+    public bool HasUnsavedSeriesNote => !IsPreviewMode && _noteSession.HasUnsavedSeriesNote;
+    public bool HasUnsavedItemNoteDrafts => !IsPreviewMode && _noteSession.HasUnsavedItemDrafts;
     public bool HasStreamingPlatforms => StreamingPlatforms.Count > 0;
     /// <summary>Shown when there is a list to track: a known total, or rows built without one (B3).</summary>
     public bool HasProgress => TotalCount > 0 || Rows.Count > 0;
@@ -146,6 +151,7 @@ public partial class DetailViewModel : ObservableObject
         _catalog = catalog;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
+        _noteSession = new NoteSaveSession(tracking);
     }
 
     public async Task InitializeFromArgsAsync(DetailNavigationArgs args)
@@ -366,25 +372,24 @@ public partial class DetailViewModel : ObservableObject
             ActionFailed?.Invoke(this, new ActionFailedEventArgs("Notify_DeleteFailed", result.Kind));
     }
 
+    partial void OnSeriesNoteChanged(string value) => _noteSession.UpdateSeriesText(value);
+
     [RelayCommand]
     private async Task SaveSeriesNoteAsync()
     {
-        if (_activeNoteSave is not null)
-            await _activeNoteSave;
-
-        if (IsPreviewMode || LibraryItemId <= 0 || SeriesNote == _lastSavedSeriesNote)
+        if (IsPreviewMode || LibraryItemId <= 0)
             return;
 
-        var saveTask = RunSaveSeriesNoteLoopAsync();
-        _activeNoteSave = saveTask;
-        try
+        var result = await _noteSession.SaveSeriesAsync();
+        if (result.IsSuccess)
         {
-            await saveTask;
+            SeriesNoteErrorMessage = null;
+            SyncInMemoryNote(null, null, _noteSession.LastSavedSeriesText);
         }
-        finally
+        else
         {
-            if (ReferenceEquals(_activeNoteSave, saveTask))
-                _activeNoteSave = null;
+            SeriesNoteErrorMessage = ErrorText.For(result.Kind);
+            ActionFailed?.Invoke(this, new ActionFailedEventArgs("Notify_NoteSaveFailed", result.Kind));
         }
     }
 
@@ -393,13 +398,22 @@ public partial class DetailViewModel : ObservableObject
     /// where the asynchronous save would be cut off. Safe on the UI thread: the tracking
     /// service never resumes on the caller's context.
     /// </summary>
-    public void SaveSeriesNoteBlocking()
+    public Result SaveSeriesNoteBlocking()
     {
-        if (!HasUnsavedSeriesNote) return;
-        var snapshot = SeriesNote;
-        var result = _tracking.SaveNoteAsync(LibraryItemId, null, null, snapshot).GetAwaiter().GetResult();
+        if (!HasUnsavedSeriesNote)
+            return Result.Success();
+
+        var result = _noteSession.SaveSeriesBlocking();
         if (result.IsSuccess)
-            _lastSavedSeriesNote = snapshot;
+        {
+            SeriesNoteErrorMessage = null;
+            SyncInMemoryNote(null, null, _noteSession.LastSavedSeriesText);
+        }
+        else
+        {
+            SeriesNoteErrorMessage = ErrorText.For(result.Kind);
+        }
+        return result;
     }
 
     /// <summary>Saves a rating synchronously, for app shutdown (see <see cref="SaveSeriesNoteBlocking"/>).</summary>
@@ -408,20 +422,6 @@ public partial class DetailViewModel : ObservableObject
         if (IsPreviewMode || LibraryItemId <= 0 || rating == UserRating) return;
         if (_tracking.SetRatingAsync(LibraryItemId, rating).GetAwaiter().GetResult().IsSuccess)
             UserRating = rating;
-    }
-
-    private async Task RunSaveSeriesNoteLoopAsync()
-    {
-        while (!IsPreviewMode && LibraryItemId > 0 && SeriesNote != _lastSavedSeriesNote)
-        {
-            var itemId = LibraryItemId;
-            var snapshot = SeriesNote;
-            var result = await _tracking.SaveNoteAsync(itemId, null, null, snapshot);
-            if (!result.IsSuccess)
-                break;
-
-            _lastSavedSeriesNote = snapshot;
-        }
     }
 
     [RelayCommand]
@@ -658,8 +658,10 @@ public partial class DetailViewModel : ObservableObject
             n.EpisodeNumber is null &&
             n.ChapterNumber is null &&
             !string.IsNullOrWhiteSpace(n.Content));
-        SeriesNote = note?.Content ?? string.Empty;
-        _lastSavedSeriesNote = SeriesNote;
+        var saved = note?.Content ?? string.Empty;
+        _noteSession.Load(LibraryItemId, saved);
+        SeriesNote = saved;
+        SeriesNoteErrorMessage = null;
     }
 
     private async Task LoadProgressAsync()
@@ -926,18 +928,20 @@ public partial class DetailViewModel : ObservableObject
     {
         int? episode = IsManga ? null : row.Number;
         int? chapter = IsManga ? row.Number : null;
-        var current = Item?.Notes
+        var saved = Item?.Notes
             .FirstOrDefault(n => n.EpisodeNumber == episode && n.ChapterNumber == chapter)?.Content
             ?? string.Empty;
+        var current = _noteSession.GetItemNoteInitialText(episode, chapter, saved);
         NoteEditRequested?.Invoke(this, new NoteEditEventArgs(episode, chapter, current));
     }
 
     // ── Note persistence (called back from the view after the dialog) ──────────
 
-    public async Task SaveItemNoteAsync(int? episodeNumber, int? chapterNumber, string content)
+    public async Task<Result> SaveItemNoteAsync(int? episodeNumber, int? chapterNumber, string content)
     {
-        var result = await _tracking.SaveNoteAsync(LibraryItemId, episodeNumber, chapterNumber, content);
-        if (!result.IsSuccess) return;
+        var result = await _noteSession.SaveItemNoteAsync(episodeNumber, chapterNumber, content);
+        if (!result.IsSuccess)
+            return Result.Failure(result.Error ?? "Failed to save note.", result.Kind);
 
         bool hasText = !string.IsNullOrWhiteSpace(content);
         if ((episodeNumber ?? chapterNumber) is int number &&
@@ -946,30 +950,35 @@ public partial class DetailViewModel : ObservableObject
             noteRow.HasNote = hasText;
         }
 
-        // Keep the in-memory note cache in sync for subsequent edits.
-        if (Item is not null)
+        SyncInMemoryNote(episodeNumber, chapterNumber, content);
+        return Result.Success();
+    }
+
+    private void SyncInMemoryNote(int? episodeNumber, int? chapterNumber, string content)
+    {
+        if (Item is null) return;
+
+        bool hasText = !string.IsNullOrWhiteSpace(content);
+        var note = Item.Notes.FirstOrDefault(n =>
+            n.EpisodeNumber == episodeNumber && n.ChapterNumber == chapterNumber);
+        if (!hasText)
         {
-            var note = Item.Notes.FirstOrDefault(n =>
-                n.EpisodeNumber == episodeNumber && n.ChapterNumber == chapterNumber);
-            if (!hasText)
+            if (note is not null)
+                Item.Notes.Remove(note);
+        }
+        else if (note is null)
+        {
+            Item.Notes.Add(new Note
             {
-                if (note is not null)
-                    Item.Notes.Remove(note);
-            }
-            else if (note is null)
-            {
-                Item.Notes.Add(new Note
-                {
-                    LibraryItemId = LibraryItemId,
-                    EpisodeNumber = episodeNumber,
-                    ChapterNumber = chapterNumber,
-                    Content = content
-                });
-            }
-            else
-            {
-                note.Content = content;
-            }
+                LibraryItemId = LibraryItemId,
+                EpisodeNumber = episodeNumber,
+                ChapterNumber = chapterNumber,
+                Content = content
+            });
+        }
+        else
+        {
+            note.Content = content;
         }
     }
 

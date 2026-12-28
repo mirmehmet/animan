@@ -56,7 +56,7 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
             if (DataContext is not DetailViewModel vm || vm.IsPreviewMode || vm.LibraryItemId <= 0)
                 return false;
 
-            if (vm.HasUnsavedSeriesNote)
+            if (vm.HasUnsavedSeriesNote || vm.HasUnsavedItemNoteDrafts)
                 return true;
 
             return RatingTextBox.IsKeyboardFocusWithin &&
@@ -81,14 +81,21 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
     /// restart): <c>Application.Shutdown</c> ignores a cancelled Closing, so the async flush
     /// in MainWindow could be cut off. Runs synchronously on the UI thread.
     /// </summary>
-    internal void FlushPendingEditsBlocking()
+    internal Result FlushPendingEditsBlocking()
     {
         if (DataContext is not DetailViewModel vm || vm.IsPreviewMode || vm.LibraryItemId <= 0)
-            return;
+            return Result.Success();
 
         if (RatingParser.TryParse(RatingTextBox.Text, out var parsed))
             vm.SaveRatingBlocking(parsed);
-        vm.SaveSeriesNoteBlocking();
+
+        var noteResult = vm.SaveSeriesNoteBlocking();
+        if (!noteResult.IsSuccess)
+            return noteResult;
+
+        return vm.HasUnsavedItemNoteDrafts
+            ? Result.Failure("Unsaved episode or chapter note draft remains.", ErrorKind.LocalData)
+            : Result.Success();
     }
 
     // Fires on every navigation to this page (robust against page caching).
@@ -136,8 +143,31 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
         }
     }
 
-    private void OnGoBackClicked(object sender, RoutedEventArgs e) =>
-        _navigationService.GoBack();
+    private async void OnGoBackClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (DataContext is DetailViewModel vm && !vm.IsPreviewMode && vm.LibraryItemId > 0)
+            {
+                await FlushPendingEditsAsync();
+                if (vm.HasUnsavedSeriesNote || vm.HasUnsavedItemNoteDrafts)
+                {
+                    var leaveAnyway = await _dialogs.ConfirmAsync(
+                        LocalizationManager.Get("Detail_UnsavedNoteLeaveTitle"),
+                        LocalizationManager.Get("Detail_UnsavedNoteLeaveContent"),
+                        LocalizationManager.Get("Detail_LeaveWithoutSaving"),
+                        LocalizationManager.Get("Detail_StayOnPage"));
+                    if (!leaveAnyway)
+                        return;
+                }
+            }
+            _navigationService.GoBack();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Back navigation from detail page failed");
+        }
+    }
 
     private async void OnStreamingPlatformClicked(object sender, RoutedEventArgs e)
     {
@@ -176,23 +206,55 @@ public partial class DetailPage : UserControl, INavigationAware, AniMan.Controls
     {
         try
         {
-            var textBox = new SWC.TextBox
-            {
-                Text = e.CurrentText,
-                AcceptsReturn = true,
-                MinHeight = 100,
-                MinWidth = 320,
-                TextWrapping = TextWrapping.Wrap,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-            };
-            AniMan.Controls.NoteEditing.SetListContinuation(textBox, true);
-
-            if (!await _dialogs.ConfirmAsync(
-                    LocalizationManager.Get("Detail_NoteDialogTitle"), textBox, LocalizationManager.Get("Common_Save")))
-                return;
-
             var vm = (DetailViewModel)DataContext;
-            await vm.SaveItemNoteAsync(e.EpisodeNumber, e.ChapterNumber, textBox.Text);
+            var currentText = e.CurrentText;
+            string? errorMessage = null;
+            var lastErrorKind = ErrorKind.LocalData;
+
+            while (true)
+            {
+                var panel = new SWC.StackPanel { MinWidth = 340 };
+                if (!string.IsNullOrEmpty(errorMessage))
+                {
+                    panel.Children.Add(new SWC.TextBlock
+                    {
+                        Text = errorMessage,
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, 0, 0, 8),
+                        Foreground = (Brush)FindResource("SystemFillColorCriticalBrush")
+                    });
+                }
+
+                var textBox = new SWC.TextBox
+                {
+                    Text = currentText,
+                    AcceptsReturn = true,
+                    MinHeight = 100,
+                    MinWidth = 340,
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+                };
+                AniMan.Controls.NoteEditing.SetListContinuation(textBox, true);
+                panel.Children.Add(textBox);
+
+                var confirmText = LocalizationManager.Get(
+                    string.IsNullOrEmpty(errorMessage) ? "Common_Save" : "Common_Retry");
+                if (!await _dialogs.ConfirmAsync(
+                        LocalizationManager.Get("Detail_NoteDialogTitle"), panel, confirmText))
+                {
+                    if (!string.IsNullOrEmpty(errorMessage))
+                        _snackbar.ShowFailure("Notify_NoteSaveFailed", lastErrorKind);
+                    return;
+                }
+
+                currentText = textBox.Text;
+                var result = await vm.SaveItemNoteAsync(e.EpisodeNumber, e.ChapterNumber, currentText);
+                if (result.IsSuccess)
+                    return;
+
+                lastErrorKind = result.Kind;
+                errorMessage = ErrorText.For(result.Kind);
+            }
         }
         catch (Exception ex)
         {
