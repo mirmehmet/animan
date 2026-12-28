@@ -224,6 +224,62 @@ public class ExportServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadBackup_CountsRowsSeparately_AndKeepsLegacyItemsWithWarnings()
+    {
+        await File.WriteAllTextAsync(_tempFile, """
+            {"schemaVersion":1,"exportedAt":"2026-10-28T12:00:00","items":[
+              {"malId":1,"mediaType":"Anime","startedAt":"2025-01-01","completedAt":"2024-12-31"},
+              {"malId":1,"mediaType":" anime "},
+              {"malId":1,"mediaType":"Manga","snapshot":{"title":"Book"}},
+              {"malId":2,"mediaType":"Anime","episodes":[{"episodeNumber":0}]},
+              {"malId":3,"mediaType":"Manga","chapters":[{"chapterNumber":-1}]},
+              {"malId":4,"mediaType":"Manga","completedAt":"2025-02-30"},
+              {"malId":5,"mediaType":"Anime","addedAt":"bad"},
+              null
+            ]}
+            """);
+
+        var result = await ExportService.ReadBackupAsync(_tempFile, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var review = result.Value!;
+        review.Items.Select(i => i.Type).Should().Equal(MediaType.Anime, MediaType.Manga);
+        review.Errors.Select(e => e.Row).Should().Equal(4, 5, 6, 7, 8);
+        review.DuplicateRows.Should().Equal(2);
+        review.MissingMetadataRows.Should().Equal(1);
+        review.DateOrderWarnings.Should().Equal(1);
+        using var verify = CreateDb();
+        verify.LibraryItems.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Import_Merge_UsesOnlyValidatedRows_EvenIfFileChangesBeforeSaving()
+    {
+        SeedItem(100, MediaType.Anime, 1, 8, "Keep me");
+        await File.WriteAllTextAsync(_tempFile, """
+            {"schemaVersion":2,"exportedAt":"2026-10-28T12:00:00Z","items":[
+              {"malId":2,"mediaType":"Anime","episodes":[{"episodeNumber":1,"watchedAt":"bad"}]},
+              {"malId":2,"mediaType":"Anime"},
+              {"malId":2,"mediaType":"Anime"},
+              {"malId":3,"mediaType":"Unknown"}
+            ]}
+            """);
+        var progress = new Mock<IProgress<ImportProgress>>();
+        progress.Setup(p => p.Report(It.Is<ImportProgress>(v => v.Stage == ImportStage.Saving)))
+            .Callback(() => File.WriteAllText(_tempFile, "{}"));
+
+        var result = await Create().ImportAsync(_tempFile, ImportMode.Merge, progress.Object);
+
+        File.ReadAllText(_tempFile).Should().Be("{}");
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.Imported.Should().Be(1);
+        result.Value.Skipped.Should().Be(3);
+        using var verify = CreateDb();
+        verify.LibraryItems.Select(i => i.MalId).Should().BeEquivalentTo([100, 2]);
+        verify.LibraryItems.Include(i => i.Notes).Single(i => i.MalId == 100).Notes.Single().Content.Should().Be("note");
+    }
+
+    [Fact]
     public async Task Import_EmptyItemsInOverwriteMode_RefusesToWipeNonEmptyLibrary()
     {
         SeedItem(100, MediaType.Anime, 1, 8, "Protected");

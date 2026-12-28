@@ -5,12 +5,12 @@ namespace AniMan.Infrastructure.Services;
 /// (<c>library.db</c>). Database identity columns are intentionally omitted —
 /// relationships are expressed by nesting, and IDs are regenerated on import.
 /// </summary>
-internal sealed class LibraryBackup
+internal sealed class LibraryBackup<TItem>
 {
     public int SchemaVersion { get; set; }
     public DateTime ExportedAt { get; set; }
     public List<StatusDto> Statuses { get; set; } = [];
-    public List<LibraryItemDto> Items { get; set; } = [];
+    public List<TItem> Items { get; set; } = [];
 }
 
 internal sealed record StatusDto(string Name, bool IsDefault, int DisplayOrder, string? Color);

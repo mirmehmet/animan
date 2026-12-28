@@ -18,7 +18,7 @@ namespace AniMan.Tests.Integration;
 /// <summary>
 /// Import failure paths over real SQLite (the InMemory provider can't represent
 /// them): the Overwrite wipe must roll back when the insert phase fails, and a
-/// malformed item must be skipped without aborting the rest of the import.
+/// malformed item must block replacement before the wipe starts.
 /// </summary>
 public class ImportAtomicityTests : IDisposable
 {
@@ -155,7 +155,7 @@ public class ImportAtomicityTests : IDisposable
     }
 
     [Fact]
-    public async Task Import_UnknownMediaType_SkipsBadItem_ImportsRest()
+    public async Task Import_UnknownMediaType_BlocksMixedOverwrite()
     {
         SeedItem(100, MediaType.Anime, statusId: 1);
         SeedItem(200, MediaType.Manga, statusId: 2);
@@ -169,9 +169,36 @@ public class ImportAtomicityTests : IDisposable
 
         var result = await svc.ImportAsync(_tempFile, ImportMode.Overwrite);
 
-        result.IsSuccess.Should().BeTrue();
+        result.IsSuccess.Should().BeFalse();
+        result.Kind.Should().Be(ErrorKind.BackupInvalid);
         using var verify = _factory.CreateDbContext();
-        verify.LibraryItems.Select(i => i.MalId).Should().BeEquivalentTo([100]);
+        verify.LibraryItems.Select(i => i.MalId).Should().BeEquivalentTo([100, 200]);
+    }
+
+    [Theory]
+    [InlineData(ImportMode.Merge)]
+    [InlineData(ImportMode.Overwrite)]
+    public async Task Import_NoValidItems_DoesNotTouchLibraryStatusesOrCovers(ImportMode mode)
+    {
+        SeedItem(100, MediaType.Anime, statusId: 1);
+        var cover = Path.Combine(_paths.CoversPath, "100_anime.jpg");
+        await File.WriteAllBytesAsync(cover, [1, 2, 3]);
+        await File.WriteAllTextAsync(_tempFile, """
+            {"schemaVersion":2,"exportedAt":"2026-10-28T12:00:00Z",
+             "statuses":[{"name":"Do not add"}],
+             "items":[{"malId":0,"mediaType":"Anime"},{"malId":1,"mediaType":"7"}]}
+            """);
+
+        var result = await Create().ImportAsync(_tempFile, mode);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Kind.Should().Be(ErrorKind.BackupInvalid);
+        using var verify = _factory.CreateDbContext();
+        verify.LibraryItems.Include(i => i.Snapshot).Single().Snapshot!.Title.Should().Be("Title 100");
+        verify.TrackingStatuses.Any(s => s.Name == "Do not add").Should().BeFalse();
+        File.ReadAllBytes(cover).Should().Equal(1, 2, 3);
+        if (Directory.Exists(_paths.BackupsPath))
+            Directory.GetFiles(_paths.BackupsPath).Should().BeEmpty();
     }
 
     public void Dispose()

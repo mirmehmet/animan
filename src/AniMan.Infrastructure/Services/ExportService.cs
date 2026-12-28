@@ -72,7 +72,7 @@ public sealed class ExportService(
                 .Include(i => i.StreamingOverrides)
                 .ToListAsync(ct).ConfigureAwait(false);
 
-            var backup = new LibraryBackup
+            var backup = new LibraryBackup<LibraryItemDto>
             {
                 SchemaVersion = CurrentSchemaVersion,
                 ExportedAt = DateTime.UtcNow,
@@ -143,7 +143,12 @@ public sealed class ExportService(
                 return Result<ImportSummary>.Failure(read.Error!, read.Kind);
             var backup = read.Value!;
 
-            var backupItems = backup.Items ?? [];
+            if (backup.Items.Count == 0 && backup.Errors.Count == 0 && mode == ImportMode.Overwrite)
+                return Result<ImportSummary>.Failure("Backup contains no items.", ErrorKind.BackupEmptyOverwrite);
+            if (backup.Items.Count == 0 || (mode == ImportMode.Overwrite && backup.Errors.Count > 0))
+                return Result<ImportSummary>.Failure("Backup contains invalid items.", ErrorKind.BackupInvalid);
+
+            var backupItems = backup.Items;
             Report(progress, ImportStage.Saving, ReadEndsAt, 0, backupItems.Count);
 
             var saved = await SaveItemsAsync(backup, mode, progress, ct).ConfigureAwait(false);
@@ -175,27 +180,30 @@ public sealed class ExportService(
     }
 
     /// <summary>Reads the backup file and rejects missing, oversized, empty or too-new files.</summary>
-    private static async Task<Result<LibraryBackup>> ReadBackupAsync(string filePath, CancellationToken ct)
+    internal static async Task<Result<BackupValidation>> ReadBackupAsync(string filePath, CancellationToken ct)
     {
         var fileInfo = new FileInfo(filePath);
         if (!fileInfo.Exists)
-            return Result<LibraryBackup>.Failure($"Backup file not found: {filePath}", ErrorKind.BackupInvalid);
+            return Result<BackupValidation>.Failure($"Backup file not found: {filePath}", ErrorKind.BackupInvalid);
 
         if (fileInfo.Length > MaxBackupSizeBytes)
-            return Result<LibraryBackup>.Failure("Backup file is too large (maximum 50 MB).", ErrorKind.BackupTooLarge);
+            return Result<BackupValidation>.Failure("Backup file is too large (maximum 50 MB).", ErrorKind.BackupTooLarge);
 
-        LibraryBackup? backup;
+        LibraryBackup<JsonElement>? backup;
         await using (var stream = File.OpenRead(filePath))
-            backup = await JsonSerializer.DeserializeAsync<LibraryBackup>(stream, JsonOptions, ct).ConfigureAwait(false);
+            backup = await JsonSerializer.DeserializeAsync<LibraryBackup<JsonElement>>(stream, JsonOptions, ct).ConfigureAwait(false);
 
         if (backup is null || backup.SchemaVersion < 1 || backup.ExportedAt == default)
-            return Result<LibraryBackup>.Failure("Backup file is empty or invalid.", ErrorKind.BackupInvalid);
+            return Result<BackupValidation>.Failure("Backup file is empty or invalid.", ErrorKind.BackupInvalid);
         if (backup.SchemaVersion > CurrentSchemaVersion)
-            return Result<LibraryBackup>.Failure(
+            return Result<BackupValidation>.Failure(
                 $"Backup schema version {backup.SchemaVersion} is newer than supported ({CurrentSchemaVersion}).",
                 ErrorKind.BackupTooNew);
 
-        return Result<LibraryBackup>.Success(backup);
+        if (backup.Statuses?.Any(s => s is null) == true)
+            return Result<BackupValidation>.Failure("Invalid backup status.", ErrorKind.BackupInvalid);
+
+        return Result<BackupValidation>.Success(BackupValidation.Inspect(backup, JsonOptions, ct));
     }
 
     /// <summary>
@@ -203,10 +211,10 @@ public sealed class ExportService(
     /// they are queued on the returned batch, so no SQLite write lock is held during network calls.
     /// </summary>
     private async Task<Result<ImportBatch>> SaveItemsAsync(
-        LibraryBackup backup, ImportMode mode, IProgress<ImportProgress>? progress, CancellationToken ct)
+        BackupValidation backup, ImportMode mode, IProgress<ImportProgress>? progress, CancellationToken ct)
     {
-        var backupItems = backup.Items ?? [];
-        var batch = new ImportBatch();
+        var backupItems = backup.Items;
+        var batch = new ImportBatch { Skipped = backup.Errors.Count + backup.DuplicateRows.Count };
 
         await using var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         long version = 0;
@@ -217,9 +225,6 @@ public sealed class ExportService(
             await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
             version = ReadDataVersion(db);
             var hasItems = await db.LibraryItems.AnyAsync(ct).ConfigureAwait(false);
-            if (hasItems && backupItems.Count == 0)
-                return Result<ImportBatch>.Failure("Backup contains no items; refusing to overwrite a non-empty library.", ErrorKind.BackupEmptyOverwrite);
-
             if (hasItems || await db.TrackingStatuses.AnyAsync(s => !s.IsDefault, ct).ConfigureAwait(false))
             {
                 try
@@ -243,18 +248,17 @@ public sealed class ExportService(
             await ClearLibraryAsync(db, ct).ConfigureAwait(false);
         }
 
-        var statusMap = await EnsureStatusesAsync(db, backup.Statuses ?? [], ct).ConfigureAwait(false);
+        var statusMap = await EnsureStatusesAsync(db, backup.Statuses, ct).ConfigureAwait(false);
 
         var (existingActiveKeys, existingTrashedByKey) = mode == ImportMode.Merge
             ? await LoadLocalKeysAsync(db, ct).ConfigureAwait(false)
             : ([], []);
-        var seenKeys = new HashSet<(int MalId, MediaType MediaType)>(existingActiveKeys);
 
         // About 50 updates over the loop is smooth without flooding the UI thread.
         var processed = 0;
         var reportEvery = Math.Max(1, backupItems.Count / 50);
 
-        foreach (var dto in backupItems)
+        foreach (var (dto, mediaType) in backupItems)
         {
             if (++processed % reportEvery == 0 || processed == backupItems.Count)
             {
@@ -263,9 +267,7 @@ public sealed class ExportService(
                     processed, backupItems.Count);
             }
 
-            // Both modes: the first entry for a title wins and later repeats are skipped.
-            // In Overwrite a repeat used to hit the unique index and fail the whole import.
-            if (!TryReadKey(dto, out var mediaType) || !seenKeys.Add((dto.MalId, mediaType)))
+            if (existingActiveKeys.Contains((dto.MalId, mediaType)))
             {
                 batch.Skipped++;
                 continue;
@@ -331,26 +333,6 @@ public sealed class ExportService(
                 trashed[(local.MalId, local.MediaType)] = local;
         }
         return (active, trashed);
-    }
-
-    /// <summary>Checks a backup item's id and media type; logs and returns false for an item to skip.</summary>
-    private bool TryReadKey(LibraryItemDto dto, out MediaType mediaType)
-    {
-        mediaType = default;
-        if (dto.MalId <= 0)
-        {
-            logger.LogWarning("Skipping backup item with invalid MalId {MalId}", dto.MalId);
-            return false;
-        }
-
-        if (!TryParseMediaType(dto.MediaType, out mediaType))
-        {
-            logger.LogWarning(
-                "Skipping backup item {MalId}: unknown media type '{MediaType}'",
-                dto.MalId, dto.MediaType);
-            return false;
-        }
-        return true;
     }
 
     /// <summary>
@@ -468,7 +450,7 @@ public sealed class ExportService(
     /// any custom statuses that don't already exist. Returns a name → entity lookup.
     /// </summary>
     private static async Task<Dictionary<string, TrackingStatus>> EnsureStatusesAsync(
-        LibraryDbContext db, List<StatusDto> backupStatuses, CancellationToken ct)
+        LibraryDbContext db, IReadOnlyList<StatusDto> backupStatuses, CancellationToken ct)
     {
         var existing = await db.TrackingStatuses.ToListAsync(ct).ConfigureAwait(false);
         var map = existing.ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
@@ -531,14 +513,12 @@ public sealed class ExportService(
             UpdatedAt = dto.UpdatedAt == default ? DateTime.UtcNow : dto.UpdatedAt,
             DeletedAt = dto.DeletedAt,
             EpisodeProgress = (dto.Episodes ?? [])
-                .Where(e => e.EpisodeNumber > 0)
                 .DistinctBy(e => e.EpisodeNumber)
                 .Select(e => new EpisodeProgress
                 {
                     EpisodeNumber = e.EpisodeNumber, IsWatched = e.IsWatched, WatchedAt = e.WatchedAt
                 }).ToList(),
             ChapterProgress = (dto.Chapters ?? [])
-                .Where(c => c.ChapterNumber > 0)
                 .DistinctBy(c => c.ChapterNumber)
                 .Select(c => new ChapterProgress
                 {
