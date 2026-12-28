@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using AniMan.Core.Common;
 using AniMan.Core.Interfaces;
 using AniMan.Localization;
 using AniMan.ViewModels;
@@ -20,9 +21,11 @@ public partial class SettingsPage : UserControl
     private readonly ISnackbarService _snackbar;
     private readonly BusyOverlayViewModel _busy;
     private readonly ILogger<SettingsPage> _logger;
+    private bool _importInProgress;
 
     /// <summary>A very fast import would only flash the overlay; keep it up long enough to read.</summary>
     private static readonly TimeSpan MinimumOverlayTime = TimeSpan.FromMilliseconds(700);
+    private const int MaxDisplayedBackupErrors = 5;
 
     public SettingsPage(
         SettingsViewModel viewModel,
@@ -109,6 +112,8 @@ public partial class SettingsPage : UserControl
 
     private async void OnImportClicked(object sender, RoutedEventArgs e)
     {
+        if (_importInProgress) return;
+        _importInProgress = true;
         try
         {
             var dlg = new OpenFileDialog
@@ -130,21 +135,49 @@ public partial class SettingsPage : UserControl
                 _ => (ImportMode?)null
             };
             if (mode is null) return;
-            if (mode == ImportMode.Overwrite && !await ConfirmReplaceAsync()) return;
 
-            var result = await RunImportWithProgressAsync(dlg.FileName, mode.Value);
-
-            if (!result.IsSuccess)
+            ImportSummary? summary;
+            if (mode == ImportMode.Overwrite)
             {
-                await ShowMessageAsync(
-                    LocalizationManager.Get("Settings_ImportErrorTitle"),
-                    ErrorText.For(result.Kind));
-                return;
+                var outcome = await _viewModel.RunSafeReplaceImportAsync(
+                    dlg.FileName,
+                    new ReplacePrompts(this),
+                    (review, chosenMode, ct) => RunImportWithProgressAsync(
+                        progress => _viewModel.ImportAsync(review, chosenMode, progress, ct)));
+
+                if (outcome.Outcome == ReplaceImportOutcome.Cancelled)
+                    return;
+
+                if (outcome.Outcome == ReplaceImportOutcome.Failed)
+                {
+                    var message = outcome.InvalidReview is { HasErrors: true } invalidReview
+                        ? BuildAllInvalidBackupMessage(invalidReview)
+                        : ErrorText.For(outcome.ErrorKind);
+                    await ShowMessageAsync(LocalizationManager.Get("Settings_ImportErrorTitle"), message);
+                    return;
+                }
+
+                summary = outcome.Summary!;
+            }
+            else
+            {
+                var result = await RunImportWithProgressAsync(
+                    progress => _viewModel.ImportAsync(dlg.FileName, mode.Value, progress));
+
+                if (!result.IsSuccess)
+                {
+                    await ShowMessageAsync(
+                        LocalizationManager.Get("Settings_ImportErrorTitle"),
+                        ErrorText.For(result.Kind));
+                    return;
+                }
+
+                summary = result.Value!;
             }
 
             await ShowMessageAsync(
                 LocalizationManager.Get("Settings_ImportRestartTitle"),
-                BuildImportSummary(result.Value!));
+                BuildImportSummary(summary));
 
             // Safely shut down, flush SQLite pools + Serilog, and launch the fresh instance.
             App.RequestRestart();
@@ -153,13 +186,18 @@ public partial class SettingsPage : UserControl
         {
             _logger.LogError(ex, "Import workflow failed");
         }
+        finally
+        {
+            _importInProgress = false;
+        }
     }
 
     /// <summary>
     /// Runs the import behind the window-wide progress overlay. Progress callbacks arrive
     /// on the UI thread (Progress&lt;T&gt; captures it here), so they can update the overlay directly.
     /// </summary>
-    private async Task<Core.Common.Result<ImportSummary>> RunImportWithProgressAsync(string filePath, ImportMode mode)
+    private async Task<Result<ImportSummary>> RunImportWithProgressAsync(
+        Func<IProgress<ImportProgress>, Task<Result<ImportSummary>>> execute)
     {
         var stopwatch = Stopwatch.StartNew();
         _busy.Show(
@@ -168,7 +206,7 @@ public partial class SettingsPage : UserControl
         try
         {
             var progress = new Progress<ImportProgress>(p => _busy.Update(DescribeStage(p), p.Fraction));
-            var result = await _viewModel.ImportAsync(filePath, mode, progress);
+            var result = await execute(progress);
 
             var remaining = MinimumOverlayTime - stopwatch.Elapsed;
             if (result.IsSuccess && remaining > TimeSpan.Zero)
@@ -185,21 +223,21 @@ public partial class SettingsPage : UserControl
     private static string DescribeStage(ImportProgress p) => p.Stage switch
     {
         ImportStage.Reading => LocalizationManager.Get("Settings_ImportStageReading"),
-        ImportStage.Saving => string.Format(LocalizationManager.Get("Settings_ImportStageSaving"), p.Done, p.Total),
-        _ => string.Format(LocalizationManager.Get("Settings_ImportStageCovers"), p.Done, p.Total)
+        ImportStage.Saving => string.Format(LocalizationManager.Culture, LocalizationManager.Get("Settings_ImportStageSaving"), p.Done, p.Total),
+        _ => string.Format(LocalizationManager.Culture, LocalizationManager.Get("Settings_ImportStageCovers"), p.Done, p.Total)
     };
 
     private static string BuildImportSummary(ImportSummary summary)
     {
         var lines = new List<string>
         {
-            string.Format(LocalizationManager.Get("Settings_ImportSummaryImported"), summary.Imported)
+            string.Format(LocalizationManager.Culture, LocalizationManager.Get("Settings_ImportSummaryImported"), summary.Imported)
         };
         if (summary.Skipped > 0)
-            lines.Add(string.Format(LocalizationManager.Get("Settings_ImportSummarySkipped"), summary.Skipped));
+            lines.Add(string.Format(LocalizationManager.Culture, LocalizationManager.Get("Settings_ImportSummarySkipped"), summary.Skipped));
         if (summary.CoversFailed > 0)
         {
-            lines.Add(string.Format(LocalizationManager.Get("Settings_ImportSummaryCoversFailed"),
+            lines.Add(string.Format(LocalizationManager.Culture, LocalizationManager.Get("Settings_ImportSummaryCoversFailed"),
                 summary.CoversFailed, LocalizationManager.Get("Detail_RefreshData")));
         }
 
@@ -208,20 +246,69 @@ public partial class SettingsPage : UserControl
         return string.Join(Environment.NewLine, lines);
     }
 
-    /// <summary>
-    /// "Replace" deletes the whole library, so it gets its own confirmation naming how much will go.
-    /// An empty library has nothing to lose and is not asked about.
-    /// </summary>
-    private async Task<bool> ConfirmReplaceAsync()
+    private sealed class ReplacePrompts(SettingsPage page) : IReplaceImportPrompts
     {
-        var count = await _viewModel.CountLibraryItemsAsync();
-        if (count == 0) return true;
+        public Task<bool> OfferMergeForMixedBackupAsync(BackupReview review) =>
+            page._dialogs.ConfirmAsync(
+                LocalizationManager.Get("Settings_ImportMixedTitle"),
+                BuildMixedBackupMessage(review),
+                LocalizationManager.Get("Settings_ImportMixedMergeButton"));
 
-        return await _dialogs.ConfirmAsync(
-            LocalizationManager.Get("Settings_ImportReplaceConfirmTitle"),
-            string.Format(LocalizationManager.Culture,
-                LocalizationManager.Get("Settings_ImportReplaceConfirmContent"), count),
-            LocalizationManager.Get("Settings_ImportReplaceConfirmButton"));
+        public Task<bool> ConfirmReplaceAsync(int localItemCount, BackupReview review) =>
+            page._dialogs.ConfirmAsync(
+                LocalizationManager.Get("Settings_ImportReplaceConfirmTitle"),
+                BuildReplaceConfirmMessage(localItemCount, review),
+                LocalizationManager.Get("Settings_ImportReplaceConfirmButton"));
+    }
+
+    private static string BuildReplaceConfirmMessage(int localItemCount, BackupReview review)
+    {
+        var body = localItemCount > 0
+            ? string.Format(LocalizationManager.Culture,
+                LocalizationManager.Get("Settings_ImportReplaceConfirmContent"), localItemCount, review.ValidCount)
+            : string.Format(LocalizationManager.Culture,
+                LocalizationManager.Get("Settings_ImportReplaceEmptyLibraryContent"), review.ValidCount);
+
+        if (review.DuplicateCount > 0)
+        {
+            body += Environment.NewLine + Environment.NewLine + string.Format(LocalizationManager.Culture,
+                LocalizationManager.Get("Settings_ImportDuplicateNotice"), review.DuplicateCount);
+        }
+
+        return body;
+    }
+
+    private static string BuildMixedBackupMessage(BackupReview review) =>
+        string.Format(LocalizationManager.Culture,
+            LocalizationManager.Get("Settings_ImportMixedContent"), review.ValidCount, review.Errors.Count)
+        + Environment.NewLine + Environment.NewLine
+        + BuildErrorDetails(review.Errors);
+
+    private static string BuildAllInvalidBackupMessage(BackupReview review) =>
+        string.Format(LocalizationManager.Culture,
+            LocalizationManager.Get("Settings_ImportAllInvalidContent"), review.Errors.Count)
+        + Environment.NewLine + Environment.NewLine
+        + BuildErrorDetails(review.Errors);
+
+    private static string BuildErrorDetails(IReadOnlyList<BackupRowError> errors)
+    {
+        var lines = new List<string>();
+        foreach (var error in errors.Take(MaxDisplayedBackupErrors))
+        {
+            var field = ReplaceImportWorkflow.FormatErrorField(error.Field);
+            lines.Add(field is not null
+                ? string.Format(LocalizationManager.Culture, LocalizationManager.Get("Settings_ImportErrorRowField"), error.Row, field)
+                : string.Format(LocalizationManager.Culture, LocalizationManager.Get("Settings_ImportErrorRowGeneric"), error.Row));
+        }
+
+        var remaining = errors.Count - MaxDisplayedBackupErrors;
+        if (remaining > 0)
+        {
+            lines.Add(string.Format(LocalizationManager.Culture,
+                LocalizationManager.Get("Settings_ImportErrorMore"), remaining));
+        }
+
+        return string.Join(Environment.NewLine, lines);
     }
 
     private Task ShowMessageAsync(string title, string content) => _dialogs.ShowMessageAsync(title, content);

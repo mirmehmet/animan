@@ -18,12 +18,46 @@ public sealed record ImportProgress(ImportStage Stage, double Fraction, int Done
 /// <param name="CoversFailed">Covers that could not be downloaded (the item is imported without one).</param>
 public sealed record ImportSummary(int Imported, int Skipped, int CoversFailed);
 
+/// <summary>One invalid item row found while inspecting a backup file (1-based row index).</summary>
+public sealed record BackupRowError(int Row, string Field);
+
+/// <summary>
+/// Summary of a validated backup file produced before modifying the library.
+/// Passing a service-created review back to <see cref="IExportService.ImportAsync(BackupReview, ImportMode, IProgress{ImportProgress}?, CancellationToken)"/>
+/// imports the exact validated rows, even if the file on disk changes later.
+/// </summary>
+public class BackupReview(
+    int validCount,
+    IReadOnlyList<BackupRowError> errors,
+    int duplicateCount = 0,
+    int missingMetadataCount = 0,
+    int dateOrderWarningCount = 0)
+{
+    public int ValidCount { get; } = validCount;
+    public IReadOnlyList<BackupRowError> Errors { get; } = errors;
+    public int DuplicateCount { get; } = duplicateCount;
+    public int MissingMetadataCount { get; } = missingMetadataCount;
+    public int DateOrderWarningCount { get; } = dateOrderWarningCount;
+
+    public bool IsEmpty => ValidCount == 0 && Errors.Count == 0;
+    public bool HasErrors => Errors.Count > 0;
+    public bool IsMixed => ValidCount > 0 && Errors.Count > 0;
+    public bool CanReplace => ValidCount > 0 && Errors.Count == 0;
+}
+
 public interface IExportService
 {
     Task<Result> ExportAsync(string filePath, CancellationToken ct = default);
 
+    Task<Result<BackupReview>> InspectBackupAsync(string filePath, CancellationToken ct = default);
+
     Task<Result<ImportSummary>> ImportAsync(
         string filePath, ImportMode mode,
+        IProgress<ImportProgress>? progress = null,
+        CancellationToken ct = default);
+
+    Task<Result<ImportSummary>> ImportAsync(
+        BackupReview review, ImportMode mode,
         IProgress<ImportProgress>? progress = null,
         CancellationToken ct = default);
 }

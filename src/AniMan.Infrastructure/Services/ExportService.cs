@@ -125,9 +125,39 @@ public sealed class ExportService(
 
     private readonly record struct PendingCover(LibraryItem Entity, int MalId, MediaType MediaType, string Url);
 
+    private sealed class PreparedBackupReview(string filePath, BackupValidation validation)
+        : BackupReview(
+            validation.Items.Count,
+            validation.Errors.Select(e => new BackupRowError(e.Row, e.Field)).ToList(),
+            validation.DuplicateRows.Count,
+            validation.MissingMetadataRows.Count,
+            validation.DateOrderWarnings.Count)
+    {
+        public string FilePath { get; } = filePath;
+        public BackupValidation Validation { get; } = validation;
+    }
+
     private static void Report(
         IProgress<ImportProgress>? progress, ImportStage stage, double fraction, int done = 0, int total = 0) =>
         progress?.Report(new ImportProgress(stage, Math.Clamp(fraction, 0, 1), done, total));
+
+    public async Task<Result<BackupReview>> InspectBackupAsync(string filePath, CancellationToken ct = default)
+    {
+        try
+        {
+            var read = await ReadBackupAsync(filePath, ct).ConfigureAwait(false);
+            if (!read.IsSuccess)
+                return Result<BackupReview>.Failure(read.Error!, read.Kind);
+
+            return Result<BackupReview>.Success(new PreparedBackupReview(filePath, read.Value!));
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Inspecting backup {Path} failed", filePath);
+            return Result<BackupReview>.Failure("Backup file may be invalid or unreadable.", ErrorKind.BackupInvalid);
+        }
+    }
 
     public async Task<Result<ImportSummary>> ImportAsync(
         string filePath, ImportMode mode,
@@ -141,35 +171,8 @@ public sealed class ExportService(
             var read = await ReadBackupAsync(filePath, ct).ConfigureAwait(false);
             if (!read.IsSuccess)
                 return Result<ImportSummary>.Failure(read.Error!, read.Kind);
-            var backup = read.Value!;
 
-            if (backup.Items.Count == 0 && backup.Errors.Count == 0 && mode == ImportMode.Overwrite)
-                return Result<ImportSummary>.Failure("Backup contains no items.", ErrorKind.BackupEmptyOverwrite);
-            if (backup.Items.Count == 0 || (mode == ImportMode.Overwrite && backup.Errors.Count > 0))
-                return Result<ImportSummary>.Failure("Backup contains invalid items.", ErrorKind.BackupInvalid);
-
-            var backupItems = backup.Items;
-            Report(progress, ImportStage.Saving, ReadEndsAt, 0, backupItems.Count);
-
-            var saved = await SaveItemsAsync(backup, mode, progress, ct).ConfigureAwait(false);
-            if (!saved.IsSuccess)
-                return Result<ImportSummary>.Failure(saved.Error!, saved.Kind);
-            var batch = saved.Value!;
-
-            // The library is committed from here on. A failure below (downloading covers, saving
-            // their paths, sweeping old files) must not report the import as an invalid backup
-            // (AM-044): the items are in; only their covers are missing, and the summary says so.
-            var coversSaved = await FinishCoversAsync(batch, mode, filePath, progress, ct).ConfigureAwait(false);
-            var coversFailed = batch.UntrustedCovers + batch.PendingCovers.Count - coversSaved;
-
-            // With covers, the last cover report already reached 1.0 with its counts. Without
-            // any, finish the saving phase here so the bar ends full and the count reads n / n.
-            if (batch.PendingCovers.Count == 0)
-                Report(progress, ImportStage.Saving, 1, backupItems.Count, backupItems.Count);
-            logger.LogInformation(
-                "Imported {Count} items ({Mode}) from {Path}; {Skipped} skipped, {CoversFailed} covers failed",
-                batch.Imported, mode, filePath, batch.Skipped, coversFailed);
-            return Result<ImportSummary>.Success(new ImportSummary(batch.Imported, batch.Skipped, coversFailed));
+            return await ImportValidatedAsync(read.Value!, filePath, mode, progress, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -177,6 +180,66 @@ public sealed class ExportService(
             logger.LogError(ex, "Import from {Path} failed", filePath);
             return Result<ImportSummary>.Failure("Import failed. The backup file may be invalid or unreadable.", ErrorKind.BackupInvalid);
         }
+    }
+
+    public Task<Result<ImportSummary>> ImportAsync(
+        BackupReview review, ImportMode mode,
+        IProgress<ImportProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        if (review is not PreparedBackupReview prepared)
+        {
+            return Task.FromResult(Result<ImportSummary>.Failure(
+                "Backup review was not created by ExportService.", ErrorKind.BackupInvalid));
+        }
+
+        return ImportValidatedAsync(prepared.Validation, prepared.FilePath, mode, progress, ct);
+    }
+
+    private async Task<Result<ImportSummary>> ImportValidatedAsync(
+        BackupValidation backup, string sourcePath, ImportMode mode,
+        IProgress<ImportProgress>? progress, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        if (backup.Items.Count == 0 && backup.Errors.Count == 0 && mode == ImportMode.Overwrite)
+            return Result<ImportSummary>.Failure("Backup contains no items.", ErrorKind.BackupEmptyOverwrite);
+        if (backup.Items.Count == 0 || (mode == ImportMode.Overwrite && backup.Errors.Count > 0))
+            return Result<ImportSummary>.Failure("Backup contains invalid items.", ErrorKind.BackupInvalid);
+
+        var backupItems = backup.Items;
+        Report(progress, ImportStage.Saving, ReadEndsAt, 0, backupItems.Count);
+
+        Result<ImportBatch> saved;
+        try
+        {
+            saved = await SaveItemsAsync(backup, mode, progress, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Saving imported items ({Mode}) from {Path} failed", mode, sourcePath);
+            return Result<ImportSummary>.Failure("Could not save imported items to the library.", ErrorKind.LocalData);
+        }
+
+        if (!saved.IsSuccess)
+            return Result<ImportSummary>.Failure(saved.Error!, saved.Kind);
+        var batch = saved.Value!;
+
+        // The library is committed from here on. A failure below (downloading covers, saving
+        // their paths, sweeping old files) must not report the import as an invalid backup
+        // (AM-044): the items are in; only their covers are missing, and the summary says so.
+        var coversSaved = await FinishCoversAsync(batch, mode, sourcePath, progress, ct).ConfigureAwait(false);
+        var coversFailed = batch.UntrustedCovers + batch.PendingCovers.Count - coversSaved;
+
+        // With covers, the last cover report already reached 1.0 with its counts. Without
+        // any, finish the saving phase here so the bar ends full and the count reads n / n.
+        if (batch.PendingCovers.Count == 0)
+            Report(progress, ImportStage.Saving, 1, backupItems.Count, backupItems.Count);
+        logger.LogInformation(
+            "Imported {Count} items ({Mode}) from {Path}; {Skipped} skipped, {CoversFailed} covers failed",
+            batch.Imported, mode, sourcePath, batch.Skipped, coversFailed);
+        return Result<ImportSummary>.Success(new ImportSummary(batch.Imported, batch.Skipped, coversFailed));
     }
 
     /// <summary>Reads the backup file and rejects missing, oversized, empty or too-new files.</summary>
@@ -260,6 +323,8 @@ public sealed class ExportService(
 
         foreach (var (dto, mediaType) in backupItems)
         {
+            ct.ThrowIfCancellationRequested();
+
             if (++processed % reportEvery == 0 || processed == backupItems.Count)
             {
                 Report(progress, ImportStage.Saving,

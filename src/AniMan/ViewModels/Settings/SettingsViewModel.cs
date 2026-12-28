@@ -217,15 +217,26 @@ public partial class SettingsViewModel(
     }
 
     /// <summary>Every title a replace-import would delete: anime, manga and the trash.</summary>
-    public async Task<int> CountLibraryItemsAsync()
-    {
-        var count = await trackingService.CountAllItemsAsync();
-        return count.IsSuccess ? count.Value : 0;
-    }
+    public Task<Result<int>> CountLibraryItemsAsync(CancellationToken ct = default) =>
+        trackingService.CountAllItemsAsync(ct);
+
+    public Task<Result<BackupReview>> InspectBackupAsync(string filePath, CancellationToken ct = default) =>
+        exportService.InspectBackupAsync(filePath, ct);
 
     public Task<Result<ImportSummary>> ImportAsync(
-        string filePath, ImportMode mode, IProgress<ImportProgress>? progress = null) =>
-        exportService.ImportAsync(filePath, mode, progress);
+        string filePath, ImportMode mode, IProgress<ImportProgress>? progress = null, CancellationToken ct = default) =>
+        exportService.ImportAsync(filePath, mode, progress, ct);
+
+    public Task<Result<ImportSummary>> ImportAsync(
+        BackupReview review, ImportMode mode, IProgress<ImportProgress>? progress = null, CancellationToken ct = default) =>
+        exportService.ImportAsync(review, mode, progress, ct);
+
+    public Task<ReplaceImportResult> RunSafeReplaceImportAsync(
+        string filePath,
+        IReplaceImportPrompts prompts,
+        Func<BackupReview, ImportMode, CancellationToken, Task<Result<ImportSummary>>> runImport,
+        CancellationToken ct = default) =>
+        ReplaceImportWorkflow.ExecuteAsync(filePath, exportService, trackingService, prompts, runImport, ct);
 
     // ── Trash management ─────────────────────────────────────────────────────
 

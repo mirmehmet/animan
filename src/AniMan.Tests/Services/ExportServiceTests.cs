@@ -953,6 +953,74 @@ public class ExportServiceTests : IDisposable
         db.LibraryItems.Should().HaveCount(2);
     }
 
+    [Fact]
+    public async Task InspectBackup_DoesNotTouchLibrary_AndImportReviewReusesValidatedRows()
+    {
+        SeedItem(100, MediaType.Anime, 1, 8, "Before Replace");
+        await File.WriteAllTextAsync(_tempFile, """
+            {
+              "schemaVersion": 2,
+              "exportedAt": "2026-10-28T12:00:00Z",
+              "items": [
+                { "malId": 200, "mediaType": "Manga", "statusName": "Reading", "snapshot": { "title": "Validated Manga", "genres": "[]" } }
+              ]
+            }
+            """);
+
+        var svc = Create();
+        var inspected = await svc.InspectBackupAsync(_tempFile);
+
+        inspected.IsSuccess.Should().BeTrue();
+        var review = inspected.Value!;
+        review.ValidCount.Should().Be(1);
+        review.Errors.Should().BeEmpty();
+        review.CanReplace.Should().BeTrue();
+
+        using (var midDb = CreateDb())
+            midDb.LibraryItems.Single().MalId.Should().Be(100, "InspectBackupAsync must never change the library");
+
+        // Replace file on disk with garbage after inspection; importing the review must still use validated rows.
+        await File.WriteAllTextAsync(_tempFile, "not json anymore");
+        var imported = await svc.ImportAsync(review, ImportMode.Overwrite);
+
+        imported.IsSuccess.Should().BeTrue();
+        imported.Value.Should().Be(new ImportSummary(Imported: 1, Skipped: 0, CoversFailed: 0));
+        using var afterDb = CreateDb();
+        afterDb.LibraryItems.Include(i => i.Snapshot).Single().Snapshot!.Title.Should().Be("Validated Manga");
+    }
+
+    [Fact]
+    public async Task Import_ForeignBackupReview_IsRejectedWithoutTouchingLibrary()
+    {
+        SeedItem(100, MediaType.Anime, 1, 8, "Keep Me");
+        var foreignReview = new BackupReview(validCount: 1, errors: []);
+
+        var result = await Create().ImportAsync(foreignReview, ImportMode.Overwrite);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Kind.Should().Be(ErrorKind.BackupInvalid);
+        using var verify = CreateDb();
+        verify.LibraryItems.Single().MalId.Should().Be(100);
+    }
+
+    [Fact]
+    public async Task InspectBackup_UnusableFiles_ReturnExpectedErrorKinds()
+    {
+        var svc = Create();
+
+        (await svc.InspectBackupAsync(_storage.File("missing.AniMan"))).Kind.Should().Be(ErrorKind.BackupInvalid);
+
+        await File.WriteAllTextAsync(_tempFile, "{ truncated");
+        (await svc.InspectBackupAsync(_tempFile)).Kind.Should().Be(ErrorKind.BackupInvalid);
+
+        await File.WriteAllTextAsync(_tempFile, """{"schemaVersion":99,"exportedAt":"2026-10-28T12:00:00Z","items":[]}""");
+        (await svc.InspectBackupAsync(_tempFile)).Kind.Should().Be(ErrorKind.BackupTooNew);
+
+        await using (var big = File.Create(_tempFile))
+            big.SetLength(50L * 1024 * 1024 + 1);
+        (await svc.InspectBackupAsync(_tempFile)).Kind.Should().Be(ErrorKind.BackupTooLarge);
+    }
+
     public void Dispose()
     {
         _factory.Dispose();

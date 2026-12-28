@@ -361,8 +361,17 @@
   <data name="Settings_LastBackupNever" xml:space="preserve"><value>Henüz yedek alınmadı</value></data>
   <data name="Common_Retry" xml:space="preserve"><value>Tekrar dene</value></data>
   <data name="Settings_ImportReplaceConfirmTitle" xml:space="preserve"><value>Kütüphanen tamamen değiştirilsin mi?</value></data>
-  <data name="Settings_ImportReplaceConfirmContent" xml:space="preserve"><value>Kütüphanendeki {0} serinin tamamı, ilerlemeleri ve notlarıyla birlikte silinecek; yerine yedektekiler gelecek. Bu işlem geri alınamaz.</value></data>
+  <data name="Settings_ImportReplaceConfirmContent" xml:space="preserve"><value>Kütüphanendeki {0} serinin tamamı (çöp kutusu dahil), ilerlemeleri ve notlarıyla birlikte silinecek; yerine yedekten {1} seri eklenecek. Değişiklikten önce doğrulanmış bir kurtarma kopyası alınacak.</value></data>
+  <data name="Settings_ImportReplaceEmptyLibraryContent" xml:space="preserve"><value>Mevcut kütüphanende silinecek kayıt yok (0 seri). Yedekten {0} seri eklenecek.</value></data>
+  <data name="Settings_ImportDuplicateNotice" xml:space="preserve"><value>Yedekteki {0} yinelenen kayıt atlanacak.</value></data>
   <data name="Settings_ImportReplaceConfirmButton" xml:space="preserve"><value>Evet, değiştir</value></data>
+  <data name="Settings_ImportMixedTitle" xml:space="preserve"><value>Yedekte geçersiz kayıtlar var</value></data>
+  <data name="Settings_ImportMixedContent" xml:space="preserve"><value>Mevcut kütüphanen korunarak Değiştir işlemi durduruldu. Yedekte {0} geçerli seri ve {1} geçersiz kayıt bulundu.&#10;&#10;İstersen yalnızca geçerli kayıtları mevcut kütüphanenle birleştirebilirsin.</value></data>
+  <data name="Settings_ImportMixedMergeButton" xml:space="preserve"><value>Geçerli kayıtları birleştir</value></data>
+  <data name="Settings_ImportAllInvalidContent" xml:space="preserve"><value>Yedekteki {0} kaydın hiçbiri geçerli olmadığı için işlem durduruldu. Mevcut kütüphanen değiştirilmedi.</value></data>
+  <data name="Settings_ImportErrorRowField" xml:space="preserve"><value>• Satır {0}: {1}</value></data>
+  <data name="Settings_ImportErrorRowGeneric" xml:space="preserve"><value>• Satır {0}: geçersiz kayıt</value></data>
+  <data name="Settings_ImportErrorMore" xml:space="preserve"><value>…ve {0} geçersiz kayıt daha.</value></data>
   <data name="Notify_ImportRunningTitle" xml:space="preserve"><value>İçe aktarma sürüyor</value></data>
   <data name="Notify_ImportRunningMessage" xml:space="preserve"><value>Pencereyi işlem bitince kapatabilirsin.</value></data>
   <data name="Error_RecoveryBackupFailed" xml:space="preserve"><value>Kurtarma yedeği oluşturulamadı veya doğrulanamadı. Kütüphane değiştirilmeden işlem durduruldu. Disk alanını ve yedek klasörünün yazma izinlerini kontrol et.</value></data>
