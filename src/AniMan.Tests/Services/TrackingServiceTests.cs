@@ -311,6 +311,51 @@ public class TrackingServiceTests : IDisposable
         manga.Value!.Should().ContainSingle(i => i.MalId == 200);
     }
 
+    [Fact]
+    public async Task SetRating_PreservesLegacyScoreUntilExplicitlyCleared_AndNeverResurfacesDeletedRating()
+    {
+        using (var seed = _factory.CreateDbContext())
+        {
+            var item = seed.LibraryItems.Single(i => i.Id == 1);
+            item.Score = 9;
+            item.UserRating = null;
+            seed.SaveChanges();
+        }
+
+        var svc = Create();
+
+        // Untouched legacy item resolves to 9 across Detail, Library and Stats.
+        var initial = (await svc.GetItemAsync(1)).Value!;
+        AniMan.Core.Common.RatingParser.EffectiveRating(initial.UserRating, initial.Score).Should().Be(9m);
+
+        // Setting UserRating rounds with shared rules and takes priority over legacy Score.
+        (await svc.SetRatingAsync(1, 8.25m)).IsSuccess.Should().BeTrue();
+        var updated = (await svc.GetItemAsync(1)).Value!;
+        updated.UserRating.Should().Be(8.3m);
+        AniMan.Core.Common.RatingParser.EffectiveRating(updated.UserRating, updated.Score).Should().Be(8.3m);
+
+        // Explicitly clearing rating (null) clears BOTH UserRating and legacy Score so 9 never comes back.
+        (await svc.SetRatingAsync(1, null)).IsSuccess.Should().BeTrue();
+        var cleared = (await svc.GetItemAsync(1)).Value!;
+        cleared.UserRating.Should().BeNull();
+        cleared.Score.Should().BeNull();
+        AniMan.Core.Common.RatingParser.EffectiveRating(cleared.UserRating, cleared.Score).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SetRating_RejectsOutOfRangeValues_AndAcceptsExplicitZero()
+    {
+        var svc = Create();
+
+        (await svc.SetRatingAsync(1, -0.1m)).IsSuccess.Should().BeFalse();
+        (await svc.SetRatingAsync(1, 10.1m)).IsSuccess.Should().BeFalse();
+
+        (await svc.SetRatingAsync(1, 0m)).IsSuccess.Should().BeTrue();
+        var item = (await svc.GetItemAsync(1)).Value!;
+        item.UserRating.Should().Be(0.0m);
+        AniMan.Core.Common.RatingParser.EffectiveRating(item.UserRating, item.Score).Should().Be(0.0m);
+    }
+
     public void Dispose()
     {
         _db.Dispose();

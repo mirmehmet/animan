@@ -372,7 +372,7 @@ public sealed class ExportService : IExportService
                     ? local.ChapterProgress.Count(c => c.IsRead)
                     : local.EpisodeProgress.Count(e => e.IsWatched);
                 var localNotes = local.Notes.Count(n => !string.IsNullOrWhiteSpace(n.Content));
-                var localRating = local.UserRating ?? (local.Score.HasValue ? (decimal)local.Score.Value : null);
+                var localRating = RatingParser.EffectiveRating(local.UserRating, local.Score);
 
                 var backupProgress = mediaType == MediaType.Manga
                     ? (dto.Chapters ?? []).DistinctBy(c => c.ChapterNumber).Count(c => c.IsRead)
@@ -381,8 +381,7 @@ public sealed class ExportService : IExportService
                     .Where(n => !string.IsNullOrWhiteSpace(n.Content))
                     .GroupBy(n => (n.EpisodeNumber, n.ChapterNumber))
                     .Count();
-                var backupRating = SanitizeUserRating(dto.UserRating)
-                    ?? (SanitizeScore(dto.Score) is { } score ? (decimal)score : null);
+                var backupRating = RatingParser.EffectiveRating(dto.UserRating, dto.Score);
 
                 conflicts.Add(new MergeConflict(
                     key,
@@ -910,11 +909,9 @@ public sealed class ExportService : IExportService
 
     // ── Mapping ────────────────────────────────────────────────────────────────
 
-    private static int? SanitizeScore(int? score) => score is >= 1 and <= 10 ? score : null;
+    private static int? SanitizeScore(int? score) => RatingParser.SanitizeLegacyScore(score);
 
-    private static decimal? SanitizeUserRating(decimal? rating) => rating.HasValue
-        ? Math.Round(Math.Clamp(rating.Value, 0m, 10m), 1, MidpointRounding.AwayFromZero)
-        : null;
+    private static decimal? SanitizeUserRating(decimal? rating) => RatingParser.Normalize(rating);
 
     private static LibraryItem BuildEntity(
         LibraryItemDto dto, MediaType mediaType, Dictionary<string, int> statusIds)

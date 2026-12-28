@@ -404,7 +404,7 @@ public abstract partial class LibraryViewModelBase : ObservableObject
             StatusId = item.StatusId,
             StatusName = TrackingStatusDisplay.GetDisplayName(item.StatusId, item.Status?.Name),
             StatusColor = item.Status?.Color,
-            UserRating = item.UserRating,
+            UserRating = RatingParser.EffectiveRating(item.UserRating, item.Score),
             MalScore = snap?.MalScore,
             IsFavorite = item.IsFavorite,
             ProgressWatched = entry.ProgressDone,

@@ -387,14 +387,16 @@ public sealed class TrackingService(
     public Task<Result> SetRatingAsync(
         int libraryItemId, decimal? rating, CancellationToken ct = default)
     {
-        if (rating is < 0m or > 10m)
+        if (!RatingParser.TryNormalizeStrict(rating, out var normalized))
             return Task.FromResult(Result.Failure("Rating must be between 0.0 and 10.0"));
 
-        if (rating.HasValue)
-            rating = Math.Round(rating.Value, 1, MidpointRounding.AwayFromZero);
-
-        return MutateItemAsync(libraryItemId, nameof(SetRatingAsync),
-            item => item.UserRating = rating, ct);
+        return MutateItemAsync(libraryItemId, nameof(SetRatingAsync), item =>
+        {
+            item.UserRating = normalized;
+            // Intentional rating removal clears any legacy Score too so the deleted rating never reappears.
+            if (normalized is null)
+                item.Score = null;
+        }, ct);
     }
 
     public Task<Result> SoftDeleteAsync(

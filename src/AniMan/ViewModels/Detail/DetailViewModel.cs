@@ -77,7 +77,11 @@ public partial class DetailViewModel : ObservableObject
     [ObservableProperty] private bool _isManga;
     [ObservableProperty] private string _backLabel = string.Empty;
     [ObservableProperty] private int _currentStatusId;
-    [ObservableProperty] private decimal? _userRating;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UserRatingText))]
+    private decimal? _userRating;
+
+    public string UserRatingText => RatingParser.Format(UserRating, LocalizationManager.Culture);
     [ObservableProperty] private bool _isFavorite;
     [ObservableProperty] private IReadOnlyList<string> _genres = [];
     [ObservableProperty] private ObservableCollection<StreamingBadgeViewModel> _streamingPlatforms = [];
@@ -226,7 +230,7 @@ public partial class DetailViewModel : ObservableObject
             MediaSnapshot = Item.Snapshot;
             IsManga = Item.MediaType == MediaType.Manga;
             CurrentStatusId = Item.StatusId;
-            UserRating = Item.UserRating;
+            UserRating = RatingParser.EffectiveRating(Item.UserRating, Item.Score);
             IsFavorite = Item.IsFavorite;
 
             LoadCoverImage();
@@ -348,12 +352,19 @@ public partial class DetailViewModel : ObservableObject
         if (!RatingParser.TryParse(ratingText, out var parsed))
             return;
 
+        if (parsed == UserRating)
+            return;
+
         var result = await _tracking.SetRatingAsync(LibraryItemId, parsed);
         if (result.IsSuccess)
         {
             UserRating = parsed;
             if (Item is not null)
+            {
                 Item.UserRating = parsed;
+                if (parsed is null)
+                    Item.Score = null;
+            }
         }
         else
         {
@@ -421,7 +432,15 @@ public partial class DetailViewModel : ObservableObject
     {
         if (IsPreviewMode || LibraryItemId <= 0 || rating == UserRating) return;
         if (_tracking.SetRatingAsync(LibraryItemId, rating).GetAwaiter().GetResult().IsSuccess)
+        {
             UserRating = rating;
+            if (Item is not null)
+            {
+                Item.UserRating = rating;
+                if (rating is null)
+                    Item.Score = null;
+            }
+        }
     }
 
     [RelayCommand]

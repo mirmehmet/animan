@@ -77,6 +77,20 @@ public class LibraryStatsCalculatorTests
     }
 
     [Fact]
+    public void ExplicitZeroRating_CountsAsRatedInStats_MatchingDetailAndLibrary()
+    {
+        var o = Overview(
+            new StatsEntry { Rating = 0.0m, MalScore = 8.0 },
+            new StatsEntry { Rating = 10.0m, MalScore = 8.0 },
+            new StatsEntry { Rating = null, MalScore = 9.0 });
+
+        o.MeanScore.Should().Be(5.0);
+        o.MalDelta.Should().BeApproximately(-3.0, 1e-9);
+        o.Scores.Single(b => b.Score == 1).Count.Should().Be(1, "0.0 falls into the lowest chart bucket");
+        o.Scores.Single(b => b.Score == 10).Count.Should().Be(1);
+    }
+
+    [Fact]
     public void Taste_RequiresThreeTitlesWithBothScores_SortedByYourMean()
     {
         StatsEntry E(decimal r, double mal, params string[] g) => new() { Rating = r, MalScore = mal, Genres = g };

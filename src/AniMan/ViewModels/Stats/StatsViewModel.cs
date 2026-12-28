@@ -220,7 +220,7 @@ public partial class StatsViewModel : ObservableObject
         return new StatsEntry
         {
             StatusId = item.StatusId,
-            Rating = item.UserRating ?? item.Score,
+            Rating = RatingParser.EffectiveRating(item.UserRating, item.Score),
             MalScore = snap?.MalScore,
             MinutesPerUnit = anime ? snap?.DurationMinutes : null,
             TotalUnits = anime ? snap?.TotalEpisodes : snap?.TotalChapters,

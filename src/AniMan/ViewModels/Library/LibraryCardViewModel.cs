@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using AniMan.Core.Common;
 using AniMan.Core.Domain.Enums;
 using AniMan.Core.Library;
 using AniMan.Imaging;
+using AniMan.Localization;
 using AniMan.Theming;
 using CommunityToolkit.Mvvm.ComponentModel;
 
@@ -51,8 +53,8 @@ public partial class LibraryCardViewModel : ObservableObject, ILibraryEntry
         ? $"{ProgressWatched} / {ProgressTotal}"
         : $"{ProgressWatched} / ?";
 
-    public string MalScoreText   => MalScore is { } s ? s.ToString("0.0") : "–";
-    public string UserRatingText => UserRating is { } r ? r.ToString("0.0") : "–";
+    public string MalScoreText   => MalScore is { } s ? s.ToString("0.0", LocalizationManager.Culture) : "–";
+    public string UserRatingText => UserRating is { } r ? RatingParser.Format(r, LocalizationManager.Culture) : "–";
 
     public double ProgressPercent => ProgressTotal is > 0
         ? Math.Min(100.0 * ProgressWatched / ProgressTotal.Value, 100)

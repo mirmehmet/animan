@@ -1,3 +1,5 @@
+using AniMan.Core.Common;
+
 namespace AniMan.Core.Statistics;
 
 /// <summary>
@@ -90,12 +92,15 @@ public static class LibraryStatsCalculator
     public static LibraryOverview ComputeOverview(
         IReadOnlyCollection<StatsEntry> entries, int completedStatusId, int inProgressStatusId)
     {
-        var rated = entries.Where(e => e.Rating is > 0).ToList();
-        var ratedWithMal = rated.Where(e => e.MalScore is > 0).ToList();
+        var rated = entries
+            .Where(e => e.Rating is >= RatingParser.MinRating and <= RatingParser.MaxRating)
+            .Select(e => (Entry: e, Rating: RatingParser.Normalize(e.Rating!.Value)))
+            .ToList();
+        var ratedWithMal = rated.Where(x => x.Entry.MalScore is > 0).ToList();
 
-        double? meanScore = rated.Count > 0 ? rated.Average(e => (double)e.Rating!.Value) : null;
+        double? meanScore = rated.Count > 0 ? rated.Average(x => (double)x.Rating) : null;
         double? malDelta = ratedWithMal.Count > 0
-            ? ratedWithMal.Average(e => (double)e.Rating!.Value - e.MalScore!.Value)
+            ? ratedWithMal.Average(x => (double)x.Rating - x.Entry.MalScore!.Value)
             : null;
 
         return new LibraryOverview(
@@ -112,7 +117,7 @@ public static class LibraryStatsCalculator
                 .OrderByDescending(s => s.Count)
                 .ToList(),
             Scores: Enumerable.Range(1, 10)
-                .Select(s => new ScoreBucket(s, rated.Count(e => ScoreBucketOf(e.Rating!.Value) == s)))
+                .Select(s => new ScoreBucket(s, rated.Count(x => ScoreBucketOf(x.Rating) == s)))
                 .ToList(),
             TopGenres: entries
                 .SelectMany(e => e.Genres.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -189,14 +194,14 @@ public static class LibraryStatsCalculator
     private static int ScoreBucketOf(decimal rating) =>
         (int)Math.Clamp(Math.Round(rating, MidpointRounding.AwayFromZero), 1, 10);
 
-    private static List<TasteRow> ComputeTaste(List<StatsEntry> ratedWithMal) =>
+    private static List<TasteRow> ComputeTaste(List<(StatsEntry Entry, decimal Rating)> ratedWithMal) =>
         ratedWithMal
-            .SelectMany(e => e.Genres.Distinct(StringComparer.OrdinalIgnoreCase).Select(g => (Genre: g, Entry: e)))
+            .SelectMany(x => x.Entry.Genres.Distinct(StringComparer.OrdinalIgnoreCase).Select(g => (Genre: g, x.Entry, x.Rating)))
             .GroupBy(x => x.Genre, StringComparer.OrdinalIgnoreCase)
             .Where(g => g.Count() >= MinTasteSamples)
             .Select(g => new TasteRow(
                 g.Key,
-                g.Average(x => (double)x.Entry.Rating!.Value),
+                g.Average(x => (double)x.Rating),
                 g.Average(x => x.Entry.MalScore!.Value),
                 g.Count()))
             .OrderByDescending(t => t.YourMean)
