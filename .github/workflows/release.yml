@@ -52,8 +52,7 @@ jobs:
         run: dotnet build AniMan.slnx --configuration Release --no-restore
 
       - name: Test
-        # Microsoft.Testing.Platform (global.json "test.runner"); xunit v3 writes the TRX report.
-        run: dotnet test AniMan.slnx --configuration Release --no-build --report-xunit-trx --report-xunit-trx-filename test-results.trx --results-directory TestResults
+        run: dotnet test AniMan.slnx --configuration Release --no-build --report-xunit-trx --results-directory TestResults
 
       - name: Check for vulnerable packages
         shell: pwsh

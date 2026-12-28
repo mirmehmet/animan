@@ -43,17 +43,24 @@ jobs:
         run: dotnet build AniMan.slnx --configuration Release --no-restore
 
       - name: Test
-        # Microsoft.Testing.Platform (global.json "test.runner"); xunit v3 writes the TRX report.
-        run: dotnet test AniMan.slnx --configuration Release --no-build --report-xunit-trx --report-xunit-trx-filename test-results.trx --results-directory TestResults
+        # Let xUnit name each assembly's report so parallel test projects cannot overwrite it.
+        run: dotnet test AniMan.slnx --configuration Release --no-build --report-xunit-trx --results-directory TestResults
 
       - name: Test summary
         if: always()
         shell: pwsh
         run: |
-          $trx = Get-ChildItem TestResults -Filter *.trx -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          $trx = Get-ChildItem TestResults -Filter *.trx -Recurse -ErrorAction SilentlyContinue
           if (-not $trx) { "No test results were written." >> $env:GITHUB_STEP_SUMMARY; exit 0 }
-          $c = ([xml](Get-Content $trx.FullName)).TestRun.ResultSummary.Counters
-          "### Tests: $($c.passed) passed, $($c.failed) failed, $($c.notExecuted) skipped (of $($c.total))" >> $env:GITHUB_STEP_SUMMARY
+          $passed = $failed = $skipped = $total = 0
+          foreach ($report in $trx) {
+            $c = ([xml](Get-Content -Raw $report.FullName)).TestRun.ResultSummary.Counters
+            $passed += [int]$c.passed
+            $failed += [int]$c.failed
+            $skipped += [int]$c.notExecuted
+            $total += [int]$c.total
+          }
+          "### Tests: $passed passed, $failed failed, $skipped skipped (of $total)" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Upload test results
         if: always()
