@@ -93,8 +93,15 @@ public partial class App : Application
         catch (Exception ex)
         {
             AppLogger.Fatal(ex, "Startup failed");
+            var message = ex switch
+            {
+                LibraryUpdateException { BackupPath: string path } => string.Format(
+                    LocalizationManager.Culture, LocalizationManager.Get("App_LibraryUpdateFailed"), path),
+                LibraryUpdateException => LocalizationManager.Get("Error_RecoveryBackupFailed"),
+                _ => LocalizationManager.Get("App_StartupFailed")
+            };
             System.Windows.MessageBox.Show(
-                LocalizationManager.Get(ex is RecoveryBackupException ? "Error_RecoveryBackupFailed" : "App_StartupFailed"),
+                message,
                 "AniMan", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             Shutdown(1);
         }
@@ -218,9 +225,6 @@ public partial class App : Application
         return services.BuildServiceProvider();
     }
 
-    private sealed class RecoveryBackupException(Exception cause)
-        : IOException("Could not verify the pre-update library backup.", cause);
-
     private static async Task RunMigrationsAsync()
     {
         var catalogFactory = Services.GetRequiredService<IDbContextFactory<CatalogDbContext>>();
@@ -229,18 +233,9 @@ public partial class App : Application
 
         var libraryFactory = Services.GetRequiredService<IDbContextFactory<LibraryDbContext>>();
         await using var library = await libraryFactory.CreateDbContextAsync();
-        try
-        {
-            var backup = await LibraryMigrationBackup.BackupIfMigrationsPendingAsync(
-                library, Paths.BackupsPath);
-            if (backup is not null)
-                AppLogger.Information("Library backed up before update: {Path}", backup);
-        }
-        catch (Exception ex)
-        {
-            throw new RecoveryBackupException(ex);
-        }
-        await library.Database.MigrateAsync();
+        var backup = await LibraryMigrationBackup.MigrateWithBackupAsync(library, Paths.BackupsPath);
+        if (backup is not null)
+            AppLogger.Information("Library backed up before update: {Path}", backup);
     }
 
     private static void ConfigureSerilog()

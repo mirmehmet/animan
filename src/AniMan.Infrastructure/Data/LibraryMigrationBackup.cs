@@ -4,6 +4,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AniMan.Infrastructure.Data;
 
+/// <summary>A path is available only if the pre-update copy passed verification.</summary>
+public sealed class LibraryUpdateException(string? backupPath, Exception cause)
+    : IOException(backupPath is null ? "Library backup failed." : "Library migration failed.", cause)
+{
+    public string? BackupPath { get; } = backupPath;
+}
+
 /// <summary>
 /// Verified SQLite recovery copies for schema updates and replace imports.
 /// Ordinary launches and fresh installs do not need a pre-update copy.
@@ -12,6 +19,31 @@ public static class LibraryMigrationBackup
 {
     /// <summary>Keep separate sets for schema updates and replace imports.</summary>
     public const int KeepCount = 3;
+
+    public static async Task<string?> MigrateWithBackupAsync(
+        LibraryDbContext db, string directory, CancellationToken ct = default)
+    {
+        string? path;
+        try
+        {
+            path = await BackupIfMigrationsPendingAsync(db, directory, ct: ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new LibraryUpdateException(null, ex);
+        }
+
+        try
+        {
+            await db.Database.MigrateAsync(ct).ConfigureAwait(false);
+            return path;
+        }
+        catch (Exception ex) when (path is not null && ex is not OperationCanceledException)
+        {
+            // Never overwrite the live database automatically after an upgrade failure.
+            throw new LibraryUpdateException(path, ex);
+        }
+    }
 
     /// <returns>The backup's path, or null when no backup was needed.</returns>
     public static async Task<string?> BackupIfMigrationsPendingAsync(
@@ -47,10 +79,20 @@ public static class LibraryMigrationBackup
         var stamp = time.GetUtcNow().ToString("yyyyMMdd-HHmmss.fffffff", CultureInfo.InvariantCulture);
         var suffix = Guid.NewGuid().ToString("N")[..8];
         var path = Path.Combine(directory, $"library-{stamp}-{suffix}-before-{reason}.db");
-        var temporary = Path.Combine(directory, $"{Guid.NewGuid():N}.tmp");
+        await WriteVerifiedCopyAsync(path, (temporary, token) => CopyAsync(db, temporary, token), ct)
+            .ConfigureAwait(false);
+        DeleteOldBackups(directory, reason, path);
+        return path;
+    }
+
+    internal static async Task WriteVerifiedCopyAsync(
+        string path, Func<string, CancellationToken, Task> write, CancellationToken ct)
+    {
+        var temporary = Path.Combine(Path.GetDirectoryName(path)!, $"{Guid.NewGuid():N}.tmp");
         try
         {
-            await CopyAsync(db, temporary, ct).ConfigureAwait(false);
+            await write(temporary, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             Verify(temporary);
             ct.ThrowIfCancellationRequested();
             File.Move(temporary, path);
@@ -60,9 +102,6 @@ public static class LibraryMigrationBackup
             TryDelete(temporary);
             throw;
         }
-
-        DeleteOldBackups(directory, reason, path);
-        return path;
     }
 
     private static async Task CopyAsync(LibraryDbContext db, string temporary, CancellationToken ct)

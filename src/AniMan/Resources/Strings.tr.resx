@@ -366,4 +366,5 @@
   <data name="Notify_ImportRunningTitle" xml:space="preserve"><value>İçe aktarma sürüyor</value></data>
   <data name="Notify_ImportRunningMessage" xml:space="preserve"><value>Pencereyi işlem bitince kapatabilirsin.</value></data>
   <data name="Error_RecoveryBackupFailed" xml:space="preserve"><value>Kurtarma yedeği oluşturulamadı veya doğrulanamadı. Kütüphane değiştirilmeden işlem durduruldu. Disk alanını ve yedek klasörünün yazma izinlerini kontrol et.</value></data>
+  <data name="App_LibraryUpdateFailed" xml:space="preserve"><value>Kütüphane güncellenemedi. AniMan kapanacak. Veritabanı otomatik olarak geri yüklenmedi.&#10;&#10;Güncelleme öncesi doğrulanan yedek dosyasını başka bir klasöre kopyala. Mevcut library.db dosyasını silme.&#10;&#10;{0}</value></data>
 </root>

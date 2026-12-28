@@ -59,7 +59,7 @@ public sealed class LibraryMigrationBackupTests : IDisposable
             await db.Database.MigrateAsync();
 
         await using var current = Open();
-        (await LibraryMigrationBackup.BackupIfMigrationsPendingAsync(current, _backups)).Should().BeNull();
+        (await LibraryMigrationBackup.MigrateWithBackupAsync(current, _backups)).Should().BeNull();
         Directory.Exists(_backups).Should().BeFalse();
     }
 
@@ -81,7 +81,117 @@ public sealed class LibraryMigrationBackupTests : IDisposable
     public async Task FreshInstall_MakesNoCopy()
     {
         await using var db = Open();
-        (await LibraryMigrationBackup.BackupIfMigrationsPendingAsync(db, _backups)).Should().BeNull();
+        (await LibraryMigrationBackup.MigrateWithBackupAsync(db, _backups)).Should().BeNull();
+        (await db.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
+        Directory.Exists(_backups).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task BlockedBackupDirectory_StopsBeforeMigration()
+    {
+        await CreateOlderLibraryAsync();
+        await File.WriteAllTextAsync(_backups, "blocked");
+        await using var db = Open();
+        var pending = (await db.Database.GetPendingMigrationsAsync()).ToArray();
+        pending.Should().NotBeEmpty();
+        var error = await Assert.ThrowsAsync<LibraryUpdateException>(
+            () => LibraryMigrationBackup.MigrateWithBackupAsync(db, _backups));
+        error.BackupPath.Should().BeNull();
+        (await db.Database.GetPendingMigrationsAsync()).Should().Equal(pending);
+        db.LibraryItems.Single().MalId.Should().Be(5114);
+    }
+
+    [Theory]
+    [InlineData("access")]
+    [InlineData("corrupt")]
+    [InlineData("cancel")]
+    public async Task FailedWrite_DiscardsTemporaryCopyAndKeepsVerifiedBackup(string failure)
+    {
+        await CreateOlderLibraryAsync();
+        await using var db = Open();
+        var previous = await LibraryMigrationBackup.BackupIfMigrationsPendingAsync(db, _backups);
+        var path = Path.Combine(_backups, "new.db");
+        using var cancellation = new CancellationTokenSource();
+
+        Task Write(string temporary, CancellationToken token)
+        {
+            if (failure == "access")
+                throw new UnauthorizedAccessException();
+            if (failure == "cancel")
+            {
+                File.Copy(previous!, temporary);
+                cancellation.Cancel();
+            }
+            else
+                File.WriteAllText(temporary, "damaged SQLite file");
+            return Task.CompletedTask;
+        }
+
+        var attempt = () => LibraryMigrationBackup.WriteVerifiedCopyAsync(path, Write, cancellation.Token);
+        if (failure == "cancel")
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(attempt);
+        else if (failure == "access")
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(attempt);
+        else
+            await Assert.ThrowsAsync<SqliteException>(attempt);
+
+        Directory.GetFiles(_backups).Should().Equal(previous!);
+        await using var copy = new LibraryDbContextReader(previous!);
+        copy.CountItems().Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedMigration_RestoresEveryFieldInSeparateDatabase(bool diskFull)
+    {
+        await using var db = Open();
+        await db.Database.OpenConnectionAsync();
+        var source = (SqliteConnection)db.Database.GetDbConnection();
+        await using var command = source.CreateCommand();
+        command.CommandText = await File.ReadAllTextAsync(
+            Path.Combine(AppContext.BaseDirectory, "Fixtures", "library-v0.5.1.sql"));
+        await command.ExecuteNonQueryAsync();
+        // Rewind the index-only migration in the private database, keeping all user rows.
+        command.CommandText = """
+            DROP INDEX IX_LibraryItems_MediaType_DeletedAt;
+            DELETE FROM __EFMigrationsHistory WHERE MigrationId = '20261128092318_AlignModelWithDatabase';
+            """;
+        await command.ExecuteNonQueryAsync();
+        var before = LibraryDataSnapshot.Capture(source);
+
+        // TEMP triggers stay out of the backup. Limit SQLite pages rather than filling the disk.
+        command.CommandText = diskFull ? """
+            PRAGMA max_page_count=1;
+            CREATE TEMP TRIGGER fail_update BEFORE INSERT ON main.__EFMigrationsHistory
+            BEGIN INSERT INTO Settings (Key, Value) VALUES ('TestFill', zeroblob(1048576)); END;
+            """ : """
+            CREATE TEMP TRIGGER fail_update BEFORE INSERT ON main.__EFMigrationsHistory
+            BEGIN SELECT RAISE(ABORT, 'simulated migration failure'); END;
+            """;
+        await command.ExecuteNonQueryAsync();
+
+        var error = await Assert.ThrowsAsync<LibraryUpdateException>(
+            () => LibraryMigrationBackup.MigrateWithBackupAsync(db, _backups));
+        var sqlite = Assert.IsType<SqliteException>(error.InnerException);
+        sqlite.SqliteErrorCode.Should().Be(diskFull ? 13 : 19);
+        error.BackupPath.Should().NotBeNull();
+        before.AssertPreserved(source);
+
+        var recovered = Path.Combine(_dir, "recovered.db");
+        File.Copy(error.BackupPath!, recovered);
+        await using var restored = new LibraryDbContext(new DbContextOptionsBuilder<LibraryDbContext>()
+            .UseSqlite(new SqliteConnectionStringBuilder
+            {
+                DataSource = recovered, Mode = SqliteOpenMode.ReadWrite, Pooling = false
+            }.ToString()).Options);
+        await restored.Database.OpenConnectionAsync();
+        var restoredConnection = (SqliteConnection)restored.Database.GetDbConnection();
+        before.AssertPreserved(restoredConnection);
+        (await restored.Database.GetPendingMigrationsAsync()).Should().NotBeEmpty();
+        await restored.Database.MigrateAsync();
+        (await restored.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
+        before.AssertPreserved(restoredConnection);
     }
 
     [Fact]
