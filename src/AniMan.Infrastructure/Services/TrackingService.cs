@@ -3,6 +3,9 @@ using AniMan.Core.Common;
 using AniMan.Core.Domain.Enums;
 using AniMan.Core.Domain.Models;
 using AniMan.Core.Interfaces;
+using AniMan.Core.Domain;
+using AniMan.Core.Library;
+using AniMan.Core.Statistics;
 using AniMan.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -27,6 +30,92 @@ public sealed class TrackingService(
     private const string LoadError = "Failed to load your library.";
     private const string ProgressError = "Failed to update your progress.";
     private const string SaveError = "Failed to save your changes.";
+
+    public async Task<Result<DashboardSection>> GetDashboardAsync(MediaType mediaType, CancellationToken ct = default)
+    {
+        try
+        {
+            await using var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            int activeStatus = mediaType == MediaType.Anime ? TrackingStatusIds.Watching : TrackingStatusIds.Reading;
+            var titles = db.LibraryItems.AsNoTracking().Where(i => i.MediaType == mediaType && i.DeletedAt == null);
+            var counts = await titles.GroupBy(i => i.StatusId)
+                .Select(g => new { Status = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(g => g.Status, g => g.Count, ct).ConfigureAwait(false);
+            var active = counts.GetValueOrDefault(activeStatus);
+            List<DashboardCard> recent = active == 0 ? [] : await titles.Where(i => i.StatusId == activeStatus)
+                .OrderByDescending(i => i.UpdatedAt).ThenBy(i => i.Id).Take(10)
+                .Select(i => new DashboardCard(i.Id, i.MediaType, i.Snapshot!.Title, i.Snapshot.CoverLocalPath))
+                .ToListAsync(ct).ConfigureAwait(false);
+            return Result<DashboardSection>.Success(new(counts.Values.Sum(), active,
+                counts.GetValueOrDefault(TrackingStatusIds.Completed), recent));
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "GetDashboard failed for {Type}", mediaType);
+            return Result<DashboardSection>.Failure(LoadError, ErrorKind.LocalData);
+        }
+    }
+
+    public async Task<Result<IReadOnlyList<StatsItem>>> GetStatsAsync(MediaType mediaType, CancellationToken ct = default)
+    {
+        try
+        {
+            await using var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var anime = mediaType == MediaType.Anime;
+            var titles = db.LibraryItems.AsNoTracking().Where(i => i.MediaType == mediaType && i.DeletedAt == null);
+            var marks = anime
+                ? titles.SelectMany(i => i.EpisodeProgress.Where(e => e.IsWatched)
+                    .Select(e => new { e.LibraryItemId, At = e.WatchedAt }))
+                : titles.SelectMany(i => i.ChapterProgress.Where(c => c.IsRead)
+                    .Select(c => new { c.LibraryItemId, At = c.ReadAt }));
+
+            // Stream only completed units. An undated mark contributes to totals but not the calendar.
+            var progress = new Dictionary<int, (int Count, List<DateOnly> Days)>();
+            await foreach (var mark in marks.AsAsyncEnumerable().WithCancellation(ct).ConfigureAwait(false))
+            {
+                var (count, days) = progress.GetValueOrDefault(mark.LibraryItemId);
+                days ??= [];
+                if (mark.At is { } at) days.Add(DateOnly.FromDateTime(at.ToLocalTime()));
+                progress[mark.LibraryItemId] = (count + 1, days);
+            }
+
+            var rows = titles.OrderByDescending(i => i.UpdatedAt).Select(i => new
+            {
+                i.Id, i.StatusId, i.Status!.Name, i.Status.Color, i.UserRating, i.Score, i.CompletedAt,
+                i.Snapshot!.MalScore, i.Snapshot.Year, i.Snapshot.AiringStart, i.Snapshot.Genres,
+                Minutes = anime ? i.Snapshot.DurationMinutes : null,
+                Total = anime ? i.Snapshot.TotalEpisodes : i.Snapshot.TotalChapters,
+                Rewatches = anime ? i.RewatchCount : 0
+            });
+            var items = new List<StatsItem>();
+            await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(ct).ConfigureAwait(false))
+            {
+                var (done, days) = progress.GetValueOrDefault(row.Id);
+                items.Add(new(new StatsEntry
+                {
+                    StatusId = row.StatusId,
+                    Rating = RatingParser.EffectiveRating(row.UserRating, row.Score),
+                    MalScore = row.MalScore,
+                    MinutesPerUnit = row.Minutes,
+                    TotalUnits = row.Total,
+                    RewatchCount = row.Rewatches,
+                    UnitsDone = done,
+                    UnitDates = days ?? [],
+                    CompletedAt = row.CompletedAt,
+                    Year = MediaYear.Of(row.Year, row.AiringStart),
+                    Genres = NameList.Parse(row.Genres)
+                }, row.Name, row.Color));
+            }
+            return Result<IReadOnlyList<StatsItem>>.Success(items);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "GetStats failed for {Type}", mediaType);
+            return Result<IReadOnlyList<StatsItem>>.Failure(LoadError, ErrorKind.LocalData);
+        }
+    }
 
     public async Task<Result<IReadOnlyList<LibraryItem>>> GetLibraryAsync(
         MediaType mediaType, CancellationToken ct = default)

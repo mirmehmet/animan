@@ -1,9 +1,8 @@
 using AniMan.Core.Common;
-using AniMan.Core.Domain;
-using AniMan.Core.Interfaces;
+using AniMan.Core.Domain.Enums;
 using AniMan.Core.Library;
 using FluentAssertions;
-using Read = AniMan.Core.Common.Result<System.Collections.Generic.IReadOnlyList<AniMan.Core.Interfaces.LibraryOverviewItem>>;
+using Read = AniMan.Core.Common.Result<AniMan.Core.Library.DashboardSection>;
 
 namespace AniMan.Tests.Library;
 
@@ -15,17 +14,17 @@ public class DashboardSnapshotTests
     public void PartialFailure_KeepsLastSnapshot(bool animeFailed)
     {
         var state = new DashboardSnapshot();
-        var anime = Read.Success([new(new() { StatusId = TrackingStatusIds.Watching }, 0)]);
-        var manga = Read.Success([new(new() { StatusId = TrackingStatusIds.Completed }, 0)]);
+        var anime = Read.Success(new(1, 1, 0, [new(1, MediaType.Anime, "Current", null)]));
+        var manga = Read.Success(new(1, 0, 1, []));
         state.Update(anime, manga);
         var failure = Read.Failure("read", ErrorKind.LocalData);
-        var empty = Read.Success([]);
+        var empty = Read.Success(new(0, 0, 0, []));
 
         var result = state.Update(animeFailed ? failure : empty, animeFailed ? empty : failure);
 
         result.IsSuccess.Should().BeFalse();
         result.Kind.Should().Be(ErrorKind.LocalData);
-        state.Watching.Should().ContainSingle().Which.StatusId.Should().Be(TrackingStatusIds.Watching);
+        state.Watching.Should().ContainSingle().Which.Title.Should().Be("Current");
         state.TotalManga.Should().Be(1);
         state.TotalAnime.Should().Be(1);
         state.WatchingCount.Should().Be(1);
@@ -40,25 +39,10 @@ public class DashboardSnapshotTests
     }
 
     [Fact]
-    public void ContinueRows_AreLimitedWithoutTruncatingCounters()
-    {
-        var state = new DashboardSnapshot();
-        var manga = Enumerable.Range(1, 12)
-            .Select(id => new LibraryOverviewItem(new() { Id = id, StatusId = TrackingStatusIds.Reading }, 0))
-            .ToList();
-
-        state.Update(Read.Success([]), Read.Success(manga));
-
-        state.TotalManga.Should().Be(12);
-        state.WatchingCount.Should().Be(12);
-        state.Reading.Select(item => item.Id).Should().Equal(Enumerable.Range(1, 10));
-    }
-
-    [Fact]
     public void FirstFailure_IsNotAnEmptyLibrary()
     {
         var state = new DashboardSnapshot();
-        var empty = Read.Success([]);
+        var empty = Read.Success(new(0, 0, 0, []));
         state.Update(empty, Read.Failure("read")).IsSuccess.Should().BeFalse();
         state.HasData.Should().BeFalse();
         state.Update(empty, empty);

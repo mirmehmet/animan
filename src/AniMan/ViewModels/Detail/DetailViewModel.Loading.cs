@@ -252,17 +252,18 @@ public partial class DetailViewModel
     private async Task LoadEpisodesAndExtrasAsync(bool forceStreaming, CancellationToken ct)
     {
         if (Item is null) return;
-        var rows = BuildRows();
+        BuildRows();
         await Task.WhenAll(
-            LoadEpisodeTitlesAsync(Item.MalId, rows, ct),
+            LoadEpisodeTitlesAsync(Item.MalId, ct),
             LoadStreamingAsync(Item.MalId, forceStreaming, ct));
     }
 
-    private async Task LoadEpisodeTitlesAsync(int malId, IReadOnlyList<ProgressRowViewModel> rows, CancellationToken ct)
+    private async Task LoadEpisodeTitlesAsync(int malId, CancellationToken ct)
     {
         // With a known total and no rows there is nothing to title; with an unknown total the
         // episode list may still bring rows.
-        if (rows.Count == 0 && IsTotalKnown) return;
+        var state = _rowState;
+        if (state is null || (Pager.Count == 0 && IsTotalKnown)) return;
         try
         {
             // Best-effort: without titles the rows keep their "Ep N" label.
@@ -274,14 +275,10 @@ public partial class DetailViewModel
                 titles[ce.EpisodeNumber] = ce.Title;
 
             // Ongoing anime without a total: list every aired episode (B3).
-            if (titles.Count > 0 && GrowRowsTo(titles.Keys.Max()))
-                rows = Rows;
-
-            foreach (var row in rows)
-            {
-                if (titles.TryGetValue(row.Number, out var title))
-                    row.Title = title;
-            }
+            if (state != _rowState) return;
+            state.Titles = titles;
+            if (titles.Count > 0) GrowRowsTo(titles.Keys.Max());
+            foreach (var row in Pager.Loaded) row.Title = titles.GetValueOrDefault(row.Number);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

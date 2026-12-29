@@ -71,7 +71,7 @@ public partial class DetailTests
         await vm.InitializeFromArgsAsync(new(28, MediaType.Manga, 8, ""));
         note.SetResult(Result<Note>.Success(new() { Content = "old" }));
         (await save).IsSuccess.Should().BeTrue();
-        vm.Rows[0].HasNote.Should().BeFalse();
+        vm.Pager.Visible[0].HasNote.Should().BeFalse();
         vm.Item!.Notes.Should().BeEmpty();
     });
 
@@ -89,7 +89,7 @@ public partial class DetailTests
         await old;
 
         vm.Item!.Id.Should().Be(8);
-        vm.Rows.Should().HaveCount(4);
+        vm.Pager.Visible.Should().HaveCount(4);
         vm.WatchedCount.Should().Be(2);
         vm.TotalCount.Should().Be(4);
     });
@@ -160,7 +160,7 @@ public partial class DetailTests
     public Task RapidRowToggle_PersistsLastCheckboxState() => ViewModelTest.Run(async () =>
     {
         var vm = await OpenMangaAsync();
-        var row = vm.Rows[0];
+        var row = vm.Pager.Visible[0];
         var first = Pending<Result<TrackingResult>>();
         var finished = Pending<bool>();
         row.Toggled += (_, _) => finished.TrySetResult(row.IsDone);

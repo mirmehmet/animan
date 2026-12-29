@@ -35,6 +35,8 @@ public sealed record StatsEntry
     public IReadOnlyList<string> Genres { get; init; } = [];
 }
 
+public sealed record StatsItem(StatsEntry Entry, string? StatusName, string? StatusColor);
+
 public sealed record StatusSlice(int StatusId, int Count);
 public sealed record ScoreBucket(int Score, int Count);
 public sealed record RankedValue(string Name, int Count);

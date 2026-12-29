@@ -2,7 +2,6 @@ using System.Globalization;
 using AniMan.Core.Common;
 using AniMan.Core.Domain;
 using AniMan.Core.Domain.Enums;
-using AniMan.Core.Domain.Models;
 using AniMan.Core.Interfaces;
 using AniMan.Core.Statistics;
 using AniMan.Localization;
@@ -179,7 +178,7 @@ public partial class StatsViewModel : ObservableObject
         if (_cache.ContainsKey(mediaType)) return;
 
         var cacheVersion = _cacheVersion;
-        var result = await _tracking.GetLibraryAsync(mediaType);
+        var result = await _tracking.GetStatsAsync(mediaType);
 
         // The library changed while this read ran and the cache was cleared: this result is
         // already stale, and the load that cleared it reads again.
@@ -198,41 +197,11 @@ public partial class StatsViewModel : ObservableObject
         var statuses = new Dictionary<int, (string Name, string? Color)>();
         foreach (var item in items)
         {
-            statuses.TryAdd(item.StatusId,
-                (TrackingStatusDisplay.GetDisplayName(item.StatusId, item.Status?.Name), item.Status?.Color));
+            statuses.TryAdd(item.Entry.StatusId,
+                (TrackingStatusDisplay.GetDisplayName(item.Entry.StatusId, item.StatusName), item.StatusColor));
         }
 
-        _cache[mediaType] = new LoadedLibrary(items.Select(i => ToEntry(i, mediaType)).ToList(), statuses);
-    }
-
-    private static StatsEntry ToEntry(LibraryItem item, MediaType mediaType)
-    {
-        var snap = item.Snapshot;
-        var anime = mediaType == MediaType.Anime;
-
-        // Timestamps are stored in UTC; the calendar groups by the user's local day.
-        var dates = anime
-            ? item.EpisodeProgress.Where(e => e.IsWatched && e.WatchedAt.HasValue)
-                .Select(e => DateOnly.FromDateTime(e.WatchedAt!.Value.ToLocalTime()))
-            : item.ChapterProgress.Where(c => c.IsRead && c.ReadAt.HasValue)
-                .Select(c => DateOnly.FromDateTime(c.ReadAt!.Value.ToLocalTime()));
-
-        return new StatsEntry
-        {
-            StatusId = item.StatusId,
-            Rating = RatingParser.EffectiveRating(item.UserRating, item.Score),
-            MalScore = snap?.MalScore,
-            MinutesPerUnit = anime ? snap?.DurationMinutes : null,
-            TotalUnits = anime ? snap?.TotalEpisodes : snap?.TotalChapters,
-            RewatchCount = anime ? item.RewatchCount : 0,
-            UnitsDone = anime
-                ? item.EpisodeProgress.Count(e => e.IsWatched)
-                : item.ChapterProgress.Count(c => c.IsRead),
-            UnitDates = dates.ToList(),
-            CompletedAt = item.CompletedAt,
-            Year = Core.Library.MediaYear.Of(snap),
-            Genres = NameList.Parse(snap?.Genres)
-        };
+        _cache[mediaType] = new LoadedLibrary(items.Select(i => i.Entry).ToList(), statuses);
     }
 
     // ── Overview ──────────────────────────────────────────────────────────────

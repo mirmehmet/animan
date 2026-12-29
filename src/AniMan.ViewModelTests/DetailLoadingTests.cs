@@ -78,7 +78,7 @@ public partial class DetailTests
         vm.IsPreviewMode.Should().BeFalse();
         vm.LibraryItemId.Should().Be(7);
         vm.SeriesNote.Should().Be("series");
-        vm.Rows.Should().HaveCount(2);
+        vm.Pager.Visible.Should().HaveCount(2);
 
         snapshots.Setup(s => s.ReSnapshotAsync(7, default))
             .ReturnsAsync(Result<MediaSnapshot>.Success(new() { Title = "Updated", TotalChapters = 3 }));
@@ -93,9 +93,9 @@ public partial class DetailTests
 
         await vm.ReSnapshotCommand.ExecuteAsync(null);
         vm.MediaSnapshot!.Title.Should().Be("Updated");
-        vm.Rows.Should().HaveCount(3);
-        vm.Rows[1].IsDone.Should().BeTrue();
-        vm.Rows[1].HasNote.Should().BeTrue();
+        vm.Pager.Visible.Should().HaveCount(3);
+        vm.Pager.Visible[1].IsDone.Should().BeTrue();
+        vm.Pager.Visible[1].HasNote.Should().BeTrue();
         vm.WatchedCount.Should().Be(1);
         vm.SeriesNote.Should().Be("series");
     });

@@ -1,4 +1,6 @@
 using AniMan.Core.Domain.Models;
+using AniMan.Core.Domain.Enums;
+using AniMan.Core.Domain;
 using AniMan.Infrastructure.Data;
 using AniMan.Infrastructure.Services;
 using FluentAssertions;
@@ -323,6 +325,66 @@ public class TrackingServiceTests : IDisposable
         result.IsSuccess.Should().BeTrue();
         result.Value!.Watched.Should().Be(3);
         result.Value.Total.Should().Be(10);
+    }
+
+    [Theory]
+    [InlineData(MediaType.Anime, TrackingStatusIds.Watching)]
+    [InlineData(MediaType.Manga, TrackingStatusIds.Reading)]
+    public async Task Dashboard_CountsAllActiveTitlesButReturnsOnlyTenLatest(MediaType type, int status)
+    {
+        var now = DateTime.UtcNow;
+        for (int i = 1; i <= 13; i++)
+        {
+            _db.LibraryItems.Add(new LibraryItem
+            {
+                MalId = 500 + i, MediaType = type, StatusId = i == 12 ? TrackingStatusIds.Completed : status,
+                UpdatedAt = now.AddMinutes(i), AddedAt = now, DeletedAt = i == 13 ? now : null,
+                Snapshot = new() { Title = $"Title {i}", CoverLocalPath = $"{i}.jpg", SnapshotAt = now }
+            });
+        }
+        await _db.SaveChangesAsync();
+
+        var result = await Create().GetDashboardAsync(type);
+        result.IsSuccess.Should().BeTrue();
+        var section = result.Value!;
+        section.Total.Should().Be(13);
+        section.Completed.Should().Be(1);
+        section.InProgress.Should().Be(12);
+        section.Recent.Select(c => c.Title).Should().Equal(Enumerable.Range(2, 10).Reverse().Select(n => $"Title {n}"));
+        section.Recent[0].CoverLocalPath.Should().Be("11.jpg");
+    }
+
+    [Theory]
+    [InlineData(MediaType.Anime, 1, 12)]
+    [InlineData(MediaType.Manga, 2, 10)]
+    public async Task Stats_KeepDatesAndUndatedTotalsButExcludeUncheckedMarks(MediaType type, int id, int total)
+    {
+        var at = new DateTime(2026, 1, 1, 23, 30, 0, DateTimeKind.Utc);
+        var item = _db.LibraryItems.Single(i => i.Id == id);
+        item.Score = 8;
+        item.RewatchCount = 2;
+        item.Snapshot!.DurationMinutes = 24;
+        item.Snapshot.AiringStart = "2015-01-01";
+        item.Snapshot.Genres = """["Drama"]""";
+        for (int i = 1; i <= 3; i++)
+        {
+            _db.EpisodeProgress.Add(new() { LibraryItemId = 1, EpisodeNumber = i, IsWatched = i < 3, WatchedAt = i == 2 ? null : at });
+            _db.ChapterProgress.Add(new() { LibraryItemId = 2, ChapterNumber = i, IsRead = i < 3, ReadAt = i == 2 ? null : at });
+        }
+        await _db.SaveChangesAsync();
+
+        var result = await Create().GetStatsAsync(type);
+        result.IsSuccess.Should().BeTrue();
+        var row = result.Value!.Should().ContainSingle().Which;
+        row.StatusName.Should().NotBeNullOrEmpty();
+        row.Entry.UnitsDone.Should().Be(2);
+        row.Entry.UnitDates.Should().Equal(DateOnly.FromDateTime(at.ToLocalTime()));
+        row.Entry.TotalUnits.Should().Be(total);
+        row.Entry.MinutesPerUnit.Should().Be(type == MediaType.Anime ? 24 : null);
+        row.Entry.RewatchCount.Should().Be(type == MediaType.Anime ? 2 : 0);
+        row.Entry.Year.Should().Be(2015);
+        row.Entry.Rating.Should().Be(8);
+        row.Entry.Genres.Should().Equal("Drama");
     }
 
     [Fact]

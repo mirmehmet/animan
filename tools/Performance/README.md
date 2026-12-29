@@ -40,6 +40,7 @@ $run = Get-ChildItem .audit/performance -Directory |
 - `first` aynı süreçteki ilk çağrı, `repeat` ikinci çağrıdır. Uygulama ve EF önbellekleri ile JIT farkı
   sonuçlara dahildir. Windows dosya önbelleği temizlenmez. Bu ölçüm soğuk disk testi değildir.
 - Sayfa sırası Anime, İstatistikler, Manga, 2.000 bölümlük manga detayı ve Dashboard şeklindedir.
+  Detayda 2.000 bölümden yalnızca seçili sayfadaki 100 satırın oluşturulduğu denetlenir.
   Aynı sıra iki kez çalışır. Detay sayfası her ziyarette yeniden oluşturulur. `dashboardReturn`
   başlangıçtan sonraki dönüşleri ölçer. Sayfa hazır olma ölçütü yükleme komutunun bitmesi ve WPF
   Dispatcher kuyruğunun ContextIdle önceliğine ulaşmasıdır. Ekrana fiziksel kare sunumu ölçülmez.

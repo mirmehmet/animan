@@ -1,6 +1,8 @@
 using AniMan.Core.Common;
 using AniMan.Core.Domain.Enums;
 using AniMan.Core.Domain.Models;
+using AniMan.Core.Library;
+using AniMan.Core.Statistics;
 
 namespace AniMan.Core.Interfaces;
 
@@ -19,10 +21,13 @@ public record LibraryOverviewItem(LibraryItem Item, int ProgressDone);
 
 public interface ITrackingService
 {
-    /// <summary>Every active title with all of its progress rows. For pages that need the rows (Stats).</summary>
+    Task<Result<DashboardSection>> GetDashboardAsync(MediaType mediaType, CancellationToken ct = default);
+    Task<Result<IReadOnlyList<StatsItem>>> GetStatsAsync(MediaType mediaType, CancellationToken ct = default);
+
+    /// <summary>Every active title with all of its progress rows.</summary>
     Task<Result<IReadOnlyList<LibraryItem>>> GetLibraryAsync(MediaType mediaType, CancellationToken ct = default);
 
-    /// <summary>Active titles with snapshot, status and a progress count — the light list for library pages and the dashboard.</summary>
+    /// <summary>Active titles with snapshot, status and a progress count — the light list for library pages.</summary>
     Task<Result<IReadOnlyList<LibraryOverviewItem>>> GetLibraryOverviewAsync(MediaType mediaType, CancellationToken ct = default);
 
     /// <summary>(MAL id, media type) of every active title, for "already in library" marks.</summary>

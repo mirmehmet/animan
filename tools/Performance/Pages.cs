@@ -111,8 +111,10 @@ internal static partial class Performance
             timer = Sample.Begin();
             detail.Open(2, MediaType.Manga, 2, "Nav_Dashboard");
             await WaitAsync(() => detail.ActivePage is { IsLoaded: true, DataContext: DetailViewModel
-                { IsLoading: false, Rows.Count: 2000, HasLoadError: false } });
+                { IsLoading: false, Pager.Count: 2000, Pager.Visible.Count: 100, HasLoadError: false } });
             timer.End("detail2000", pass);
+            var pager = ((DetailViewModel)detail.ActivePage!.DataContext).Pager;
+            Check(pager.Loaded.Count() == 100, "Off-page chapter rows were materialized");
 
             timer = Sample.Begin();
             await Navigate<DashboardPage>(home.LoadCommand);

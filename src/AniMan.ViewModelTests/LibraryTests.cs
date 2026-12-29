@@ -3,6 +3,8 @@ using AniMan.Core.Domain;
 using AniMan.Core.Domain.Enums;
 using AniMan.Core.Domain.Models;
 using AniMan.Core.Interfaces;
+using AniMan.Core.Library;
+using Section = AniMan.Core.Common.Result<AniMan.Core.Library.DashboardSection>;
 using AniMan.ViewModels.Dashboard;
 using AniMan.ViewModels.Library;
 using System.Net.Http;
@@ -55,13 +57,17 @@ public class LibraryTests
     {
         var services = new TestServices();
         var first = new TaskCompletionSource<Overview>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var oldSection = new TaskCompletionSource<Section>(TaskCreationOptions.RunContinuationsAsynchronously);
+        services.Tracking.SetupSequence(t => t.GetDashboardAsync(MediaType.Anime, default))
+            .Returns(oldSection.Task)
+            .ReturnsAsync(Section.Success(new(1, 1, 0, [new(2, MediaType.Anime, "Latest", null)])));
+        services.Tracking.Setup(t => t.GetDashboardAsync(MediaType.Manga, default))
+            .ReturnsAsync(Section.Success(new(0, 0, 0, [])));
         var tracking = services.Tracking.Object;
         var version = services.Version.Object;
         services.Tracking.SetupSequence(t => t.GetLibraryOverviewAsync(MediaType.Anime, default))
             .Returns(first.Task)
             .ReturnsAsync(Overview.Success([Entry(MediaType.Anime, 2, "Latest")]));
-        services.Tracking.Setup(t => t.GetLibraryOverviewAsync(MediaType.Manga, default))
-            .ReturnsAsync(Overview.Success([]));
         using var home = new DashboardViewModel(tracking, Mock.Of<ICatalogService>(),
             Mock.Of<IHttpClientFactory>(), version);
         var settings = services.Settings.Object;
@@ -74,6 +80,7 @@ public class LibraryTests
         services.Version.SetupGet(v => v.Current).Returns(1);
         await command.ExecuteAsync(null);
         first.SetResult(Overview.Success([Entry(MediaType.Anime, 1, "Old")]));
+        oldSection.SetResult(Section.Success(new(1, 1, 0, [new(1, MediaType.Anime, "Old", null)])));
         await old;
 
         if (dashboard)
@@ -139,11 +146,11 @@ public class LibraryTests
                 Mock.Of<IHttpClientFactory>(), services.Version.Object);
             foreach (var type in new[] { MediaType.Anime, MediaType.Manga })
             {
-                var empty = Overview.Success([]);
-                var partial = type == failedType ? Overview.Failure("read", ErrorKind.LocalData) : empty;
-                services.Tracking.SetupSequence(t => t.GetLibraryOverviewAsync(type, default))
+                var empty = Section.Success(new(0, 0, 0, []));
+                var partial = type == failedType ? Section.Failure("read", ErrorKind.LocalData) : empty;
+                services.Tracking.SetupSequence(t => t.GetDashboardAsync(type, default))
                     .ReturnsAsync(partial)
-                    .ReturnsAsync(Overview.Success([Entry(type, 1, type.ToString())]))
+                    .ReturnsAsync(Section.Success(new(1, 1, 0, [new(1, type, type.ToString(), null)])))
                     .ReturnsAsync(partial)
                     .ReturnsAsync(empty);
             }

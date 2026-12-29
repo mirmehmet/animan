@@ -10,10 +10,11 @@ namespace AniMan.Core.Library;
 /// </summary>
 public static class MediaYear
 {
-    public static int? Of(MediaSnapshot? snapshot)
+    public static int? Of(MediaSnapshot? snapshot) => Of(snapshot?.Year, snapshot?.AiringStart);
+
+    public static int? Of(int? seasonYear, string? start)
     {
-        if (snapshot?.Year is > 0) return snapshot.Year;
-        var start = snapshot?.AiringStart;
+        if (seasonYear is > 0) return seasonYear;
         return start is { Length: >= 4 } &&
                int.TryParse(start.AsSpan(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var year) &&
                year > 1900

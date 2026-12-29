@@ -9,21 +9,13 @@ namespace AniMan.ViewModels.Detail;
 /// only one range keeps a 1,000-episode series as quick to open as a short one. Lists of up
 /// to <see cref="PageSize"/> rows show whole, with no pills.
 /// </summary>
-public sealed partial class ProgressPager<TRow> : ObservableObject where TRow : class
+public sealed partial class ProgressPager : ObservableObject
 {
     public const int PageSize = 100;
-
-    private readonly Func<TRow, int> _number;
-    private readonly Func<TRow, bool> _isDone;
-    private IReadOnlyList<TRow> _rows = [];
-
-    /// <param name="number">Episode/chapter number of a row.</param>
-    /// <param name="isDone">Whether a row is watched/read; the list opens on the first range with an undone row.</param>
-    public ProgressPager(Func<TRow, int> number, Func<TRow, bool> isDone)
-    {
-        _number = number;
-        _isDone = isDone;
-    }
+    private readonly Dictionary<int, ProgressRowViewModel> _rows = [];
+    private Func<int, ProgressRowViewModel>? _create;
+    public int Count { get; private set; }
+    internal IEnumerable<ProgressRowViewModel> Loaded => _rows.Values;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasRanges))]
@@ -31,24 +23,30 @@ public sealed partial class ProgressPager<TRow> : ObservableObject where TRow : 
 
     /// <summary>Rows of the selected range (all rows when there is only one range).</summary>
     [ObservableProperty]
-    private IReadOnlyList<TRow> _visible = [];
+    private IReadOnlyList<ProgressRowViewModel> _visible = [];
 
     public bool HasRanges => Ranges.Count > 1;
 
-    /// <summary>Takes a freshly built row list and opens it where the user left off.</summary>
-    public void Reset(IReadOnlyList<TRow> rows)
+    internal void Reset(ProgressRowState state, Func<int, ProgressRowViewModel> create)
     {
-        _rows = rows;
+        _rows.Clear();
+        _create = create;
+        Resize(state.Count, state);
+    }
+
+    internal void Resize(int count, ProgressRowState state)
+    {
+        Count = count;
         var ranges = new List<ProgressRange>();
-        for (var start = 0; start < rows.Count; start += PageSize)
+        for (var start = 0; start < count; start += PageSize)
         {
-            var end = Math.Min(start + PageSize, rows.Count) - 1;
-            ranges.Add(new ProgressRange(start, end, _number(rows[start]), _number(rows[end])));
+            var end = Math.Min(start + PageSize, count);
+            ranges.Add(new ProgressRange(start, end - 1, start + 1, end));
         }
         Ranges = ranges;
-
-        var firstUndone = rows.ToList().FindIndex(r => !_isDone(r));
-        Select(ranges.Count == 0 ? null : ranges[Math.Max(firstUndone, 0) / PageSize]);
+        var first = 0;
+        while (first < count && state.IsDone(first + 1)) first++;
+        Select(count == 0 ? null : ranges[first == count ? 0 : first / PageSize]);
     }
 
     [RelayCommand]
@@ -57,9 +55,21 @@ public sealed partial class ProgressPager<TRow> : ObservableObject where TRow : 
         foreach (var r in Ranges)
             r.IsSelected = ReferenceEquals(r, range);
 
-        Visible = range is null
-            ? []
-            : _rows.Skip(range.FirstIndex).Take(range.LastIndex - range.FirstIndex + 1).ToList();
+        // Keep a pending checkbox write attached to the same row if the user switches back.
+        foreach (var row in _rows.Values.ToArray())
+            if (!row.IsSaving && (range is null || row.Number <= range.FirstIndex || row.Number > range.LastIndex + 1))
+                _rows.Remove(row.Number);
+
+        var visible = new List<ProgressRowViewModel>();
+        if (range is not null && _create is not null)
+        {
+            for (int n = range.FirstIndex + 1; n <= range.LastIndex + 1; n++)
+            {
+                if (!_rows.TryGetValue(n, out var row)) _rows[n] = row = _create(n);
+                visible.Add(row);
+            }
+        }
+        Visible = visible;
     }
 }
 

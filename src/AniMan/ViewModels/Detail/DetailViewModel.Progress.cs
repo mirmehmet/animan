@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using AniMan.Core.Common;
 using AniMan.Core.Domain;
 using CommunityToolkit.Mvvm.Input;
@@ -18,19 +17,12 @@ public partial class DetailViewModel
         TotalCount = result.Value.Total;
     }
 
-    /// <summary>One row per episode (anime) or chapter (manga), with its saved state, date and note mark.</summary>
-    private List<ProgressRowViewModel> BuildRows()
+    private void BuildRows()
     {
-        if (Item?.Snapshot is null) return [];
-
+        if (Item?.Snapshot is null) return;
         _rowState = new ProgressRowState(Item, IsManga);
-        var rows = new List<ProgressRowViewModel>();
-        for (var i = 1; i <= _rowState.Count; i++)
-            rows.Add(CreateRow(i));
-
-        Rows = new ObservableCollection<ProgressRowViewModel>(rows);
-        Pager.Reset(rows);
-        return rows;
+        Pager.Reset(_rowState, CreateRow);
+        OnPropertyChanged(nameof(HasProgress));
     }
 
     private ProgressRowState? _rowState;
@@ -54,25 +46,21 @@ public partial class DetailViewModel
     /// <summary>
     /// Adds rows up to <paramref name="count"/> when the total is unknown (B3): aired episodes
     /// that arrived with the episode list, or the next chapter after the last one read.
-    /// Never removes rows. Returns whether any were added.
+    /// Never shrinks the list.
     /// </summary>
-    private bool GrowRowsTo(int count)
+    private void GrowRowsTo(int count)
     {
-        if (IsTotalKnown || count <= Rows.Count) return false;
+        if (IsTotalKnown || count <= Pager.Count || _rowState is null) return;
 
-        for (var i = Rows.Count + 1; i <= count; i++)
-            Rows.Add(CreateRow(i));
-        Pager.Reset(Rows);
+        Pager.Resize(count, _rowState);
         OnPropertyChanged(nameof(HasProgress));
-        return true;
     }
 
     /// <summary>Ongoing manga: keep one unread row after the highest chapter read.</summary>
     private void EnsureNextChapterRow()
     {
-        if (!IsManga) return;
-        var highestDone = Rows.Where(r => r.IsDone).Select(r => r.Number).DefaultIfEmpty(0).Max();
-        GrowRowsTo(highestDone + 1);
+        if (IsManga && !IsTotalKnown && _rowState?.IsDone(Pager.Count) == true)
+            GrowRowsTo(Pager.Count + 1);
     }
 
     private void OnProgressSaveFailed(object? sender, ErrorKind kind) =>
@@ -98,6 +86,7 @@ public partial class DetailViewModel
         {
             var ct = _loadCts.Token;
             if (ct.IsCancellationRequested || e.Row.LibraryItemId != LibraryItemId) return;
+            _rowState?.SetDone(e.Row);
             EnsureNextChapterRow();
             await LoadProgressAsync();
             if (ct.IsCancellationRequested) return;
@@ -166,7 +155,7 @@ public partial class DetailViewModel
             _tracking,
             _progressGate,
             ConfirmClearLaterProgress,
-            listedTotal: Rows.Count,
+            listedTotal: Pager.Count,
             onSavedUnderGate: number =>
             {
                 if (!ct.IsCancellationRequested) SyncRowsAfterMarkUpTo(number);
@@ -192,19 +181,9 @@ public partial class DetailViewModel
 
     private void SyncRowsAfterMarkUpTo(int target)
     {
-        // A jump past the listed chapters (ongoing manga) needs their rows first.
-        GrowRowsTo(target);
-
-        // Already persisted by the service — sync the checkboxes both ways without
-        // re-triggering writes: at/below the target done (dates kept), above it cleared.
-        // Still under the gate, so a queued row toggle sees the final state.
-        foreach (var r in Rows)
-        {
-            if (r.Number <= target)
-                r.InitDone(true, r.DoneAt ?? DateTime.UtcNow);
-            else
-                r.InitDone(false, null);
-        }
-        EnsureNextChapterRow();
+        if (_rowState is null) return;
+        _rowState.MarkUpTo(target);
+        foreach (var row in Pager.Loaded) _rowState.Initialize(row);
+        GrowRowsTo(IsManga ? target + 1 : target);
     }
 }

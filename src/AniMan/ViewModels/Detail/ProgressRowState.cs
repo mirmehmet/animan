@@ -36,8 +36,31 @@ internal sealed class ProgressRowState
         Count = total.Value;
     }
 
+    internal IReadOnlyDictionary<int, string?> Titles { get; set; } = new Dictionary<int, string?>();
+    internal bool IsDone(int number) => _progress.GetValueOrDefault(number).Done;
+
+    internal void SetNote(int number, bool hasNote)
+    {
+        if (hasNote) _withNotes.Add(number);
+        else _withNotes.Remove(number);
+    }
+
+    internal void SetDone(ProgressRowViewModel row) => _progress[row.Number] = (row.IsDone, row.DoneAt);
+
+    internal void MarkUpTo(int target)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var n in _progress.Keys.Where(n => n > target).ToArray()) _progress.Remove(n);
+        for (int n = 1; n <= target; n++)
+        {
+            var old = _progress.GetValueOrDefault(n);
+            _progress[n] = (true, old.Done ? old.At ?? now : now);
+        }
+    }
+
     internal void Initialize(ProgressRowViewModel row)
     {
+        row.Title = Titles.GetValueOrDefault(row.Number);
         row.HasNote = _withNotes.Contains(row.Number);
         var done = _progress.TryGetValue(row.Number, out var p) && p.Done;
         row.InitDone(done, done ? p.At : null);

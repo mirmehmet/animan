@@ -20,6 +20,7 @@ public partial class ProgressRowViewModel : ObservableObject
     private readonly bool _isManga;
     private bool _suppress;
     private bool _isSaving;
+    internal bool IsSaving => _isSaving;
 
     public int LibraryItemId { get; init; }
 

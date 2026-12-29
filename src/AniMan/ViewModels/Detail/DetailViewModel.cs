@@ -56,11 +56,9 @@ public partial class DetailViewModel : ObservableObject
     [ObservableProperty] private LibraryItem? _item;
     [ObservableProperty] private MediaSnapshot? _mediaSnapshot;
     [ObservableProperty] private BitmapImage? _coverImage;
-    /// <summary>Episode rows (anime) or chapter rows (manga) of the title, one per number.</summary>
-    [ObservableProperty] private ObservableCollection<ProgressRowViewModel> _rows = [];
+    /// <summary>The selected episode or chapter range and the total number available.</summary>
+    public ProgressPager Pager { get; } = new();
 
-    /// <summary>What the list shows of <see cref="Rows"/>: one 100-row range at a time.</summary>
-    public ProgressPager<ProgressRowViewModel> Pager { get; } = new(r => r.Number, r => r.IsDone);
     [ObservableProperty] private int _watchedCount;
     [ObservableProperty] private int _totalCount;
     [ObservableProperty] private string _seriesNote = string.Empty;
@@ -99,7 +97,7 @@ public partial class DetailViewModel : ObservableObject
     public bool HasUnsavedItemNoteDrafts => !IsPreviewMode && _noteSession.HasUnsavedItemDrafts;
     public bool HasStreamingPlatforms => StreamingPlatforms.Count > 0;
     /// <summary>Shown when there is a list to track: a known total, or rows built without one (B3).</summary>
-    public bool HasProgress => TotalCount > 0 || Rows.Count > 0;
+    public bool HasProgress => TotalCount > 0 || Pager.Count > 0;
 
     /// <summary>
     /// The source knows how many episodes/chapters the title has. Ongoing series often do not:
@@ -358,9 +356,6 @@ public partial class DetailViewModel : ObservableObject
         OnPropertyChanged(nameof(IsTotalKnown));
         OnPropertyChanged(nameof(ShowChapterJump));
     }
-
-    partial void OnRowsChanged(ObservableCollection<ProgressRowViewModel> value) =>
-        OnPropertyChanged(nameof(HasProgress));
 
     partial void OnIsPreviewModeChanged(bool value) => OnPropertyChanged(nameof(ShowChapterJump));
 }

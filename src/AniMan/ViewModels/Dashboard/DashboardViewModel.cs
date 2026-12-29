@@ -158,8 +158,8 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
         IsLoadingLibrary = true;
         try
         {
-            var animeResult = await _tracking.GetLibraryOverviewAsync(MediaType.Anime);
-            var mangaResult = await _tracking.GetLibraryOverviewAsync(MediaType.Manga);
+            var animeResult = await _tracking.GetDashboardAsync(MediaType.Anime);
+            var mangaResult = await _tracking.GetDashboardAsync(MediaType.Manga);
 
             if (sequence != _librarySequence) return;
 
@@ -177,11 +177,11 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
             WatchingCount = _snapshot.WatchingCount;
             CompletedCount = _snapshot.CompletedCount;
 
-            static LibraryItemSummary ToSummary(Core.Domain.Models.LibraryItem item) => new()
+            static LibraryItemSummary ToSummary(DashboardCard item) => new()
             {
                 Id = item.Id,
-                Title = item.Snapshot?.Title ?? LocalizationManager.Get("Library_NoTitle"),
-                CoverLocalPath = item.Snapshot?.CoverLocalPath,
+                Title = item.Title ?? LocalizationManager.Get("Library_NoTitle"),
+                CoverLocalPath = item.CoverLocalPath,
                 MediaType = item.MediaType
             };
 

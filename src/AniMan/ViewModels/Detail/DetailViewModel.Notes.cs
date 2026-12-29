@@ -83,10 +83,10 @@ public partial class DetailViewModel
             return Result.Failure(result.Error ?? "Failed to save note.", result.Kind);
 
         bool hasText = !string.IsNullOrWhiteSpace(content);
-        if ((episodeNumber ?? chapterNumber) is int number &&
-            Rows.FirstOrDefault(r => r.Number == number) is { } noteRow)
+        if ((episodeNumber ?? chapterNumber) is int number)
         {
-            noteRow.HasNote = hasText;
+            _rowState?.SetNote(number, hasText);
+            if (Pager.Loaded.FirstOrDefault(r => r.Number == number) is { } row) row.HasNote = hasText;
         }
 
         DetailNotes.ApplySaved(Item, episodeNumber, chapterNumber, content);
