@@ -55,6 +55,33 @@ public partial class MainWindow : FluentWindow
         Closing += OnWindowClosing;
     }
 
+    // WPF-UI 4.3 removes WS_SYSMENU here. Keep the native system commands available.
+    // Keep its border style. FluentWindow still installs the custom WindowChrome separately.
+    protected override void OnExtendsContentIntoTitleBarChanged(bool oldValue, bool newValue) =>
+        SetCurrentValue(WindowStyleProperty, System.Windows.WindowStyle.SingleBorderWindow);
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        System.Windows.Interop.HwndSource.FromHwnd(handle)?.AddHook(HandleSystemMenu);
+#if !ANIMAN_PERF
+        // The performance harness deliberately opens its window off screen.
+        if (WindowState == System.Windows.WindowState.Normal)
+            WindowPlacement.EnsureTitleBarVisible(handle, this);
+#endif
+    }
+
+    private nint HandleSystemMenu(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        if (WindowPlacement.IsSystemMenuRequest(message, wParam, lParam))
+        {
+            handled = true;
+            WindowPlacement.ShowSystemMenu(hwnd, this, RootTitleBar.ActualHeight);
+        }
+        return 0;
+    }
+
     private async void OnDiscoverNavClicked(object sender, System.Windows.RoutedEventArgs e)
     {
         try
