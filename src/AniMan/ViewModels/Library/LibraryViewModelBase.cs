@@ -5,7 +5,6 @@ using AniMan.Core.Domain;
 using AniMan.Core.Domain.Enums;
 using AniMan.Core.Interfaces;
 using AniMan.Core.Library;
-using AniMan.Imaging;
 using AniMan.Localization;
 using AniMan.Navigation;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -41,9 +40,6 @@ public abstract partial class LibraryViewModelBase : ObservableObject
     /// (see <see cref="CollectionSync.TryApply{T}"/>).
     /// </summary>
     private const int MaxInPlaceChanges = 60;
-    private int _coverLoadVersion;
-    /// <summary>Pixel width the covers on this page were last decoded at; 0 before the first load.</summary>
-    private int _coverDecodeWidth;
     private bool _sortLoaded;
 
     // Set while chips/years are rebuilt or cleared in bulk, so that one change does not
@@ -184,12 +180,6 @@ public abstract partial class LibraryViewModelBase : ObservableObject
         _libraryVersion = libraryVersion;
         _mediaType = mediaType;
         Layout = layout;
-        // Both library pages share the slider, but only the page on screen re-decodes now;
-        // the other catches up when it is shown again (AM-081, see LoadAsync).
-        Layout.CoverResolutionChanged += (_, width) =>
-        {
-            if (IsShown) _ = LoadCoversAsync(width);
-        };
         // Genres and themes can match "all selected" (default) or "any selected".
         _genreGroup = new(LocalizationManager.Get("Library_FilterGenre"), supportsMatchMode: true, OnFilterChanged);
         _themeGroup = new(LocalizationManager.Get("Library_FilterTheme"), supportsMatchMode: true, OnFilterChanged);
@@ -199,9 +189,6 @@ public abstract partial class LibraryViewModelBase : ObservableObject
             _statusGroup, _sourceGroup, _ageRatingGroup
         ];
     }
-
-    /// <summary>Set by the view while this page is on screen.</summary>
-    public bool IsShown { get; set; }
 
     /// <summary>
     /// Loads the library — or does nothing when it has not changed since the last load, so
@@ -214,12 +201,7 @@ public abstract partial class LibraryViewModelBase : ObservableObject
         // and is picked up on the next visit.
         var version = _libraryVersion.Current;
         if (version == _loadedVersion && LoadErrorMessage is null)
-        {
-            // The cover size (or the screen's scale) changed while the page was hidden.
-            if (Layout.CoverDecodeWidth is var width && width != _coverDecodeWidth)
-                _ = LoadCoversAsync(width);
             return Task.CompletedTask;
-        }
 
         // Loads can overlap (the page shown again, "Try again", a filter from Stats) (AM-061).
         // The same library is already being read: wait for that read instead of a second one.
@@ -258,8 +240,6 @@ public abstract partial class LibraryViewModelBase : ObservableObject
             LoadErrorMessage = null;
             _loadedVersion = version;
             _allItems = result.Value!.Select(entry => LibraryCardViewModel.FromOverview(entry, _mediaType)).ToList();
-
-            _ = LoadCoversAsync(Layout.CoverDecodeWidth);
 
             UpdateFilters(RebuildFilterOptions);
         }
@@ -493,30 +473,6 @@ public abstract partial class LibraryViewModelBase : ObservableObject
         OnPropertyChanged(nameof(HasActiveFilters));
         OnPropertyChanged(nameof(ShowActiveFilterBar));
         OnPropertyChanged(nameof(FilterButtonText));
-    }
-
-    /// <summary>
-    /// Decodes covers off the UI thread, a batch at a time, at the given pixel width. Runs on
-    /// load and again when the cover-size slider settles; a newer request abandons an older one.
-    /// Frozen bitmaps (see CoverImageLoader) are safe to hand back to the UI thread.
-    /// </summary>
-    private async Task LoadCoversAsync(int decodeWidth)
-    {
-        var version = ++_coverLoadVersion;
-        _coverDecodeWidth = decodeWidth;
-        foreach (var batch in _allItems.ToList().Chunk(24))
-        {
-            var decoded = await Task.Run(() => batch
-                .Select(card => (Card: card, Image: CoverImageLoader.FromFile(card.CoverLocalPath, decodeWidth)))
-                .ToList());
-
-            if (version != _coverLoadVersion) return;
-            foreach (var (card, image) in decoded)
-            {
-                if (image is not null)
-                    card.CoverImage = image;
-            }
-        }
     }
 
     private void DeselectAll(IEnumerable<FilterChipViewModel> chips) =>

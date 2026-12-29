@@ -9,7 +9,8 @@ function Get-MedianValue($values) {
     return $median.ToString('0.###', [cultureinfo]::InvariantCulture)
 }
 $groups = $rows | Group-Object Size,Operation,Pass
-if ($groups.Count -ne 23 * $info.Sizes.Count) { throw 'Missing scenarios' }
+$perTrial = if ($info.UiOnly) { 16 } else { 23 }
+if ($groups.Count -ne $perTrial * $info.Sizes.Count) { throw 'Missing scenarios' }
 $groups | ForEach-Object {
     $items = $_.Group
     if (($items.Trial | Sort-Object -Unique).Count -ne $info.Trials -or $items.Count -ne $info.Trials) {

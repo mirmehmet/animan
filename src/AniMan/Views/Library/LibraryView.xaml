@@ -140,42 +140,49 @@
                 Visibility="{Binding IsNoResults, Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
             <!-- Cards -->
-            <ScrollViewer VerticalScrollBarVisibility="Auto"
-                          Visibility="{Binding HasContent, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <ItemsControl ItemsSource="{Binding Items}" Margin="24,12,24,24">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <!-- Spans the full width with even gaps (no ragged right edge) -->
-                            <ctrl:JustifiedWrapPanel MinGap="12" RowGap="16"/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="{x:Type vm:LibraryCardViewModel}">
-                            <ctrl:LibraryMediaCard
-                                CardWidth="{Binding DataContext.Layout.CardWidth,
-                                    RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                CoverHeight="{Binding DataContext.Layout.CoverHeight,
-                                    RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                Detail="{Binding DataContext.Layout.Detail,
-                                    RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                CoverSource="{Binding CoverImage}"
-                                Title="{Binding Title}"
-                                StatusName="{Binding StatusName}"
-                                StatusBackground="{Binding StatusBackground}"
-                                StatusForeground="{Binding StatusForeground}"
-                                ProgressText="{Binding ProgressText}"
-                                ProgressPercent="{Binding ProgressPercent}"
-                                ProgressAccent="{Binding ProgressAccent}"
-                                ShowRatings="{Binding DataContext.IsRatingsTab,
-                                    RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                MalScoreText="{Binding MalScoreText}"
-                                UserRatingText="{Binding UserRatingText}"
-                                MouseLeftButtonUp="Card_MouseLeftButtonUp"
-                                KeyDown="Card_KeyDown"/>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
+            <ItemsControl ItemsSource="{Binding Items}"
+                          Visibility="{Binding HasContent, Converter={StaticResource BooleanToVisibilityConverter}}"
+                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                <ItemsControl.Template>
+                    <ControlTemplate TargetType="ItemsControl">
+                        <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <ItemsPresenter Margin="24,12,24,24"/>
+                        </ScrollViewer>
+                    </ControlTemplate>
+                </ItemsControl.Template>
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <!-- Spans the full width with even gaps (no ragged right edge) -->
+                        <ctrl:JustifiedWrapPanel RangeChanged="CardRangeChanged" ClipToBounds="True"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:LibraryCardViewModel}">
+                        <ctrl:LibraryMediaCard
+                            CardWidth="{Binding DataContext.Layout.CardWidth,
+                                RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                            CoverHeight="{Binding DataContext.Layout.CoverHeight,
+                                RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                            Detail="{Binding DataContext.Layout.Detail,
+                                RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                            CoverSource="{Binding CoverImage}"
+                            Title="{Binding Title}"
+                            StatusName="{Binding StatusName}"
+                            StatusBackground="{Binding StatusBackground}"
+                            StatusForeground="{Binding StatusForeground}"
+                            ProgressText="{Binding ProgressText}"
+                            ProgressPercent="{Binding ProgressPercent}"
+                            ProgressAccent="{Binding ProgressAccent}"
+                            ShowRatings="{Binding DataContext.IsRatingsTab,
+                                RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                            MalScoreText="{Binding MalScoreText}"
+                            UserRatingText="{Binding UserRatingText}"
+                            MouseLeftButtonUp="Card_MouseLeftButtonUp"
+                            KeyDown="Card_KeyDown"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
         </Grid>
     </Grid>
 </UserControl>

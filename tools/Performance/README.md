@@ -8,6 +8,7 @@ Windows x64, PowerShell 7.2+ ve repodaki .NET SDK ile proje kökünde çalışt�
 ```
 
 Kısa bir kontrol için `./tools/Performance/Run.ps1 -Sizes 100 -Trials 1` yeterlidir.
+`-UiOnly` veri işlemlerini atlar ve yalnızca 16 arayüz ölçümünü çalıştırır.
 `-NoBuild` yalnızca güncel bir Performance derlemesi varsa kullanılmalıdır.
 Çıktılar `.audit/performance/<kimlik>/` altındadır. Başarılı ölçümün ardından geçici
 veritabanları ve kapaklar temizlenir. İncelemek için `-KeepFixtures` ekleyin.

@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using AniMan.Controls;
 using AniMan.Diagnostics;
 using AniMan.Navigation;
 using AniMan.ViewModels.Library;
@@ -18,6 +19,9 @@ public partial class LibraryView : UserControl
     private DetailNavigator? _detail;
     private LibraryNavigator? _library;
     private ILogger? _logger;
+    private readonly LibraryCovers _covers = new();
+    private CardRange _range;
+    private int _decodeWidth;
 
     // A field initializer runs before InitializeComponent, so the first visit's time includes building this view.
     private readonly PageTiming _timing = new();
@@ -28,7 +32,8 @@ public partial class LibraryView : UserControl
         Loaded += OnLoaded;
         Unloaded += (_, _) =>
         {
-            if (_viewModel is not null) _viewModel.IsShown = false;
+            if (_viewModel is not null)
+                _viewModel.Layout.CoverResolutionChanged -= CoverResolutionChanged;
         };
     }
 
@@ -46,11 +51,12 @@ public partial class LibraryView : UserControl
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (_viewModel is null) return;
-        _viewModel.IsShown = true;
+        _viewModel.Layout.CoverResolutionChanged += CoverResolutionChanged;
         try
         {
             var visit = _timing.BeginVisit();
             await _viewModel.LoadCommand.ExecuteAsync(null);
+            if (IsLoaded) CoverResolutionChanged(this, _viewModel.Layout.CoverDecodeWidth);
             visit.DataLoaded();
 
             // Arriving from Stats with a filter (e.g. a clicked genre or year).
@@ -63,6 +69,20 @@ public partial class LibraryView : UserControl
         {
             _logger?.LogError(ex, "{Type} library page load failed", _viewModel.MediaType);
         }
+    }
+
+    private void CardRangeChanged(object sender, CardRange range)
+    {
+        _range = range;
+        if (_viewModel is not null && IsLoaded)
+            CoverResolutionChanged(this, _decodeWidth > 0 ? _decodeWidth : _viewModel.Layout.CoverDecodeWidth);
+    }
+
+    private void CoverResolutionChanged(object? sender, int width)
+    {
+        _decodeWidth = width;
+        if (_viewModel is not null)
+            _ = _covers.UpdateAsync(_viewModel.Items, _range, width);
     }
 
     private void Card_MouseLeftButtonUp(object sender, MouseButtonEventArgs e) => OpenCard(sender);

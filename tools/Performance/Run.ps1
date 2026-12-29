@@ -3,6 +3,7 @@ param(
     [ValidateSet(100,500,1000,5000)][int[]]$Sizes = @(100,500,1000,5000),
     [ValidateRange(1,20)][int]$Trials = 3,
     [switch]$NoBuild,
+    [switch]$UiOnly,
     [switch]$KeepFixtures
 )
 $ErrorActionPreference = 'Stop'
@@ -29,6 +30,7 @@ Write-Output "Results $output"
     CPU = $env:PROCESSOR_IDENTIFIER
     Processors = [Environment]::ProcessorCount
     Trials = $Trials
+    UiOnly = [bool]$UiOnly
     Sizes = $Sizes
     Binary = (Get-FileHash "$project/bin/Performance/net10.0-windows/win-x64/AniMan.dll").Hash
 } | ConvertTo-Json | Set-Content "$output/environment.json"
@@ -55,9 +57,9 @@ foreach ($size in $Sizes) {
     Invoke-PerfWorker seed 0
     foreach ($trial in 1..$Trials) {
         Invoke-PerfWorker ui $trial
-        Invoke-PerfWorker data $trial
+        if (!$UiOnly) { Invoke-PerfWorker data $trial }
         $rows = @(Get-Content "$root/$size/samples.csv" | Where-Object { $_.StartsWith("$size,$trial,") })
-        if ($rows.Count -ne 23) { throw 'Incomplete trial' }
+        if ($rows.Count -ne $(if ($UiOnly) { 16 } else { 23 })) { throw 'Incomplete trial' }
         $rows | Add-Content "$output/samples.csv"
         Get-Content "$root/$size/covers.csv" | Where-Object { $_.StartsWith("$trial,") } |
             ForEach-Object { "$size,$_" } | Add-Content "$output/covers.csv"
