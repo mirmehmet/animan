@@ -1,6 +1,5 @@
 using System.Globalization;
 using AniMan.Core.Common;
-using AniMan.Core.Domain;
 using AniMan.Core.Domain.Enums;
 using AniMan.Core.Domain.Models;
 using AniMan.Core.Interfaces;
@@ -189,29 +188,16 @@ public sealed class TrackingService(
         try
         {
             await using var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            var mediaType = await db.LibraryItems.AsNoTracking()
-                .Where(i => i.Id == libraryItemId)
-                .Select(i => (MediaType?)i.MediaType)
-                .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            var mediaType = await GetMediaTypeAsync(db, libraryItemId, ct).ConfigureAwait(false);
             if (mediaType is null)
                 return Result<LaterProgressSummary>.Failure($"Item {libraryItemId} not found", ErrorKind.LocalData);
 
-            if (mediaType == MediaType.Manga)
-            {
-                var query = db.ChapterProgress.AsNoTracking()
-                    .Where(c => c.LibraryItemId == libraryItemId && c.ChapterNumber > afterNumber && c.IsRead);
-                var count = await query.CountAsync(ct).ConfigureAwait(false);
-                var highest = count > 0 ? await query.MaxAsync(c => c.ChapterNumber, ct).ConfigureAwait(false) : 0;
-                return Result<LaterProgressSummary>.Success(new LaterProgressSummary(count, highest));
-            }
-            else
-            {
-                var query = db.EpisodeProgress.AsNoTracking()
-                    .Where(e => e.LibraryItemId == libraryItemId && e.EpisodeNumber > afterNumber && e.IsWatched);
-                var count = await query.CountAsync(ct).ConfigureAwait(false);
-                var highest = count > 0 ? await query.MaxAsync(e => e.EpisodeNumber, ct).ConfigureAwait(false) : 0;
-                return Result<LaterProgressSummary>.Success(new LaterProgressSummary(count, highest));
-            }
+            var summary = await MarkedNumbers(db, libraryItemId, mediaType == MediaType.Manga)
+                .Where(number => number > afterNumber)
+                .GroupBy(_ => 1)
+                .Select(group => new LaterProgressSummary(group.Count(), group.Max()))
+                .SingleOrDefaultAsync(ct).ConfigureAwait(false);
+            return Result<LaterProgressSummary>.Success(summary ?? new LaterProgressSummary(0, 0));
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -390,8 +376,6 @@ public sealed class TrackingService(
     }
 
     // ── Item field updates ────────────────────────────────────────────────────
-    // The legacy Score, RewatchCount and LastRewatchDate columns have no setters here:
-    // they are only filled from older backups, and are kept (and exported) so that data survives.
 
     public async Task<Result> UpdateStatusAsync(
         int libraryItemId, int statusId, CancellationToken ct = default)
@@ -530,13 +514,13 @@ public sealed class TrackingService(
         {
             await using var db = await libraryFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
-            var item = await db.LibraryItems.AsNoTracking()
-                .FirstOrDefaultAsync(i => i.Id == libraryItemId, ct).ConfigureAwait(false);
-            if (item is null)
+            var mediaType = await GetMediaTypeAsync(db, libraryItemId, ct).ConfigureAwait(false);
+            if (mediaType is null)
                 return Result<ProgressInfo>.Failure($"Item {libraryItemId} not found");
 
-            var (done, total) = await CountProgressAsync(
-                db, libraryItemId, item.MediaType == MediaType.Manga, ct).ConfigureAwait(false);
+            var isManga = mediaType == MediaType.Manga;
+            var total = await GetTotalAsync(db, libraryItemId, isManga, ct).ConfigureAwait(false) ?? 0;
+            var done = await MarkedNumbers(db, libraryItemId, isManga).CountAsync(ct).ConfigureAwait(false);
             return Result<ProgressInfo>.Success(new ProgressInfo(done, total));
         }
         catch (OperationCanceledException) { throw; }
@@ -714,7 +698,7 @@ public sealed class TrackingService(
             if (item is null)
                 return Result<TrackingResult>.Failure($"Item {libraryItemId} not found");
 
-            var total = await GetKnownTotalAsync(db, libraryItemId, isManga, ct).ConfigureAwait(false);
+            var total = await GetTotalAsync(db, libraryItemId, isManga, ct).ConfigureAwait(false);
             var wasCompleteBefore = await IsCompleteInDbAsync(db, libraryItemId, isManga, total, ct).ConfigureAwait(false);
 
             var recordedNewProgress = await mutate(db).ConfigureAwait(false);
@@ -745,15 +729,28 @@ public sealed class TrackingService(
 
     private DateOnly LocalToday() => DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
 
-    private static async Task<int?> GetKnownTotalAsync(
-        LibraryDbContext db, int libraryItemId, bool isManga, CancellationToken ct)
-    {
-        var snapshot = await db.Snapshots.AsNoTracking()
+    private static Task<MediaType?> GetMediaTypeAsync(LibraryDbContext db, int libraryItemId, CancellationToken ct) =>
+        db.LibraryItems.AsNoTracking()
+            .Where(i => i.Id == libraryItemId)
+            .Select(i => (MediaType?)i.MediaType)
+            .FirstOrDefaultAsync(ct);
+
+    private static Task<int?> GetTotalAsync(
+        LibraryDbContext db, int libraryItemId, bool isManga, CancellationToken ct) =>
+        db.Snapshots.AsNoTracking()
             .Where(s => s.LibraryItemId == libraryItemId)
             .Select(s => isManga ? s.TotalChapters : s.TotalEpisodes)
-            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        return TrackingRules.IsTotalKnown(snapshot) ? snapshot : null;
-    }
+            .FirstOrDefaultAsync(ct);
+
+    // Counts and rollback warnings include marks beyond a revised total. Only completion is bounded.
+    private static IQueryable<int> MarkedNumbers(LibraryDbContext db, int libraryItemId, bool isManga) =>
+        isManga
+            ? db.ChapterProgress.AsNoTracking()
+                .Where(c => c.LibraryItemId == libraryItemId && c.IsRead)
+                .Select(c => c.ChapterNumber)
+            : db.EpisodeProgress.AsNoTracking()
+                .Where(e => e.LibraryItemId == libraryItemId && e.IsWatched)
+                .Select(e => e.EpisodeNumber);
 
     private static async Task<bool> IsCompleteInDbAsync(
         LibraryDbContext db, int libraryItemId, bool isManga, int? total, CancellationToken ct)
@@ -762,36 +759,11 @@ public sealed class TrackingService(
             return false;
 
         var limit = total!.Value;
-        var distinctInRange = isManga
-            ? await db.ChapterProgress.AsNoTracking()
-                .Where(c => c.LibraryItemId == libraryItemId && c.IsRead && c.ChapterNumber >= 1 && c.ChapterNumber <= limit)
-                .Select(c => c.ChapterNumber)
-                .Distinct()
-                .CountAsync(ct).ConfigureAwait(false)
-            : await db.EpisodeProgress.AsNoTracking()
-                .Where(e => e.LibraryItemId == libraryItemId && e.IsWatched && e.EpisodeNumber >= 1 && e.EpisodeNumber <= limit)
-                .Select(e => e.EpisodeNumber)
-                .Distinct()
-                .CountAsync(ct).ConfigureAwait(false);
+        var distinctInRange = await MarkedNumbers(db, libraryItemId, isManga)
+            .Where(number => number >= 1 && number <= limit)
+            .Distinct()
+            .CountAsync(ct).ConfigureAwait(false);
 
         return TrackingRules.IsProgressComplete(distinctInRange, total);
-    }
-
-    private static async Task<(int Done, int Total)> CountProgressAsync(
-        LibraryDbContext db, int libraryItemId, bool isManga, CancellationToken ct)
-    {
-        var snapshot = await db.Snapshots.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.LibraryItemId == libraryItemId, ct).ConfigureAwait(false);
-
-        if (isManga)
-        {
-            var read = await db.ChapterProgress.CountAsync(
-                c => c.LibraryItemId == libraryItemId && c.IsRead, ct).ConfigureAwait(false);
-            return (read, snapshot?.TotalChapters ?? 0);
-        }
-
-        var watched = await db.EpisodeProgress.CountAsync(
-            e => e.LibraryItemId == libraryItemId && e.IsWatched, ct).ConfigureAwait(false);
-        return (watched, snapshot?.TotalEpisodes ?? 0);
     }
 }

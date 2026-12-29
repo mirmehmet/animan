@@ -17,6 +17,28 @@ namespace AniMan.Tests.Services;
 
 public class ExportServiceTests : IDisposable
 {
+    [Fact]
+    public void ConflictPreviewAndImport_UseFirstProgressAndLastNonblankNote()
+    {
+        var dto = new LibraryItemDto
+        {
+            StatusName = "Watching",
+            Episodes = [new(1, false, null), new(1, true, null), new(2, true, null)],
+            Notes = [new(1, null, "old", default, default), new(1, null, "new", default, default),
+                new(1, null, " ", default, default)],
+            StreamingOverrides = [new("Unsafe", "file:///local", default), new("Label", null, default)]
+        };
+
+        var preview = BackupItemMapper.Describe(dto, MediaType.Anime);
+        var item = BackupItemMapper.ToEntity(dto, MediaType.Anime, new() { ["Watching"] = 1 });
+
+        preview.ProgressCount.Should().Be(1);
+        preview.NoteCount.Should().Be(1);
+        item.EpisodeProgress.Single(e => e.IsWatched).EpisodeNumber.Should().Be(2);
+        item.Notes.Should().ContainSingle().Which.Content.Should().Be("new");
+        item.StreamingOverrides.Should().ContainSingle().Which.PlatformName.Should().Be("Label");
+    }
+
     private readonly TestStorage _storage = new();
     private readonly string _tempFile;
     private readonly SqliteContextFactory<LibraryDbContext> _factory;

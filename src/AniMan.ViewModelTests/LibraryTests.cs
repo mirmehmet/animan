@@ -12,6 +12,34 @@ namespace AniMan.ViewModelTests;
 
 public class LibraryTests
 {
+    [Fact]
+    public Task ExternalFilter_ReplacesSearchAndChips_ClearKeepsNewSearch() => ViewModelTest.Run(async () =>
+    {
+        var services = new TestServices();
+        var settings = services.Settings.Object;
+        var vm = new AnimeLibraryViewModel(services.Tracking.Object, settings,
+            new LibraryLayoutViewModel(settings, services.Notices.Object), services.Version.Object);
+        var first = Entry(MediaType.Anime, 1, "Alpha");
+        var second = Entry(MediaType.Anime, 2, "Beta");
+        first.Item.Snapshot!.Genres = """["Drama"]""";
+        second.Item.Snapshot!.Genres = """["Action"]""";
+        services.Tracking.Setup(t => t.GetLibraryOverviewAsync(MediaType.Anime, default))
+            .ReturnsAsync(Overview.Success([first, second]));
+        await vm.LoadCommand.ExecuteAsync(null);
+
+        vm.ApplyExternalFilter(new(MediaType.Anime, Genre: "Drama"));
+        vm.SearchQuery = "Alpha";
+        vm.ApplyExternalFilter(new(MediaType.Anime, Genre: "action"));
+        vm.SearchQuery.Should().BeEmpty();
+        vm.Items.Should().ContainSingle().Which.Title.Should().Be("Beta");
+
+        vm.SearchQuery = "Alpha";
+        vm.Items.Should().BeEmpty();
+        vm.ClearFiltersCommand.Execute(null);
+        vm.ActiveFilters.Should().BeEmpty();
+        vm.Items.Should().ContainSingle().Which.Title.Should().Be("Alpha");
+    });
+
     private static LibraryOverviewItem Entry(MediaType type, int id, string title) =>
         new(new LibraryItem
         {

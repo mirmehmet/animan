@@ -3,7 +3,6 @@ using System.Globalization;
 using AniMan.Core.Common;
 using AniMan.Core.Domain;
 using AniMan.Core.Domain.Enums;
-using AniMan.Core.Domain.Models;
 using AniMan.Core.Interfaces;
 using AniMan.Core.Library;
 using AniMan.Imaging;
@@ -16,8 +15,7 @@ namespace AniMan.ViewModels.Library;
 
 /// <summary>
 /// Shared implementation of the anime/manga library pages: loading, status/favorite tabs,
-/// title search, the filter panel and sorting. Subclasses supply only the media type and the
-/// progress projection.
+/// title search, the filter panel and sorting. Subclasses supply the media type.
 /// <para>
 /// Filtering and sorting are pure in-memory work over the loaded list (see
 /// <see cref="LibraryFilterEngine"/>). Filters live for the session — the VM is a singleton —
@@ -205,9 +203,6 @@ public abstract partial class LibraryViewModelBase : ObservableObject
     /// <summary>Set by the view while this page is on screen.</summary>
     public bool IsShown { get; set; }
 
-    /// <summary>Total episodes (anime) or chapters (manga) from the snapshot.</summary>
-    protected abstract int? GetTotal(MediaSnapshot? snapshot);
-
     /// <summary>
     /// Loads the library — or does nothing when it has not changed since the last load, so
     /// coming back from a detail page keeps the list, its covers and the scroll position.
@@ -262,12 +257,11 @@ public abstract partial class LibraryViewModelBase : ObservableObject
 
             LoadErrorMessage = null;
             _loadedVersion = version;
-            _allItems = result.Value!.Select(ToCard).ToList();
+            _allItems = result.Value!.Select(entry => LibraryCardViewModel.FromOverview(entry, _mediaType)).ToList();
 
             _ = LoadCoversAsync(Layout.CoverDecodeWidth);
 
-            RebuildFilterOptions();
-            ApplyFilter();
+            UpdateFilters(RebuildFilterOptions);
         }
         finally
         {
@@ -285,24 +279,19 @@ public abstract partial class LibraryViewModelBase : ObservableObject
     private void ToggleFilterPanel() => IsFilterPanelOpen = !IsFilterPanelOpen;
 
     [RelayCommand]
-    private void ClearFilters()
+    private void ClearFilters() => UpdateFilters(() => ResetFilters(0, 0));
+
+    private void ResetFilters(int yearFrom, int yearTo)
     {
-        _suppressFilter = true;
-        try
+        foreach (var group in FilterGroups)
         {
-            foreach (var chip in FilterGroups.SelectMany(g => g.Chips))
+            foreach (var chip in group.Chips)
                 chip.IsSelected = false;
-            foreach (var group in FilterGroups)
-                group.MatchAny = false;
-            YearFrom = 0;
-            YearTo = 0;
-            RatingFilter = RatingFilter.Any;
+            group.MatchAny = false;
         }
-        finally
-        {
-            _suppressFilter = false;
-        }
-        ApplyFilter();
+        RatingFilter = RatingFilter.Any;
+        YearFrom = yearFrom;
+        YearTo = yearTo;
     }
 
     /// <summary>
@@ -310,18 +299,10 @@ public abstract partial class LibraryViewModelBase : ObservableObject
     /// (Stats → "show me my Action titles"). Call after the library has loaded so the
     /// requested chip exists. The panel stays closed; the active-filter chips show what applies.
     /// </summary>
-    public void ApplyExternalFilter(LibraryFilterRequest request)
-    {
-        _suppressFilter = true;
-        try
+    public void ApplyExternalFilter(LibraryFilterRequest request) =>
+        UpdateFilters(() =>
         {
-            foreach (var chip in FilterGroups.SelectMany(g => g.Chips))
-                chip.IsSelected = false;
-            foreach (var group in FilterGroups)
-                group.MatchAny = false;
-            RatingFilter = RatingFilter.Any;
-            YearFrom = request.YearFrom;
-            YearTo = request.YearTo;
+            ResetFilters(request.YearFrom, request.YearTo);
             SearchQuery = string.Empty;
             IsFilterPanelOpen = false;
 
@@ -332,27 +313,16 @@ public abstract partial class LibraryViewModelBase : ObservableObject
             }
 
             ActiveStatusId = request.StatusId;
-        }
-        finally
-        {
-            _suppressFilter = false;
-        }
-        ApplyFilter();
-    }
+        });
 
-    partial void OnSearchQueryChanged(string value)
-    {
-        if (!_suppressFilter)
-            ApplyFilter();
-    }
+    partial void OnSearchQueryChanged(string value) => OnFilterChanged();
 
     partial void OnActiveStatusIdChanged(int value)
     {
         OnPropertyChanged(nameof(IsRatingsTab));
         OnPropertyChanged(nameof(IsInProgressTab));
         OnPropertyChanged(nameof(IsPlannedTab));
-        if (!_suppressFilter)
-            ApplyFilter();
+        OnFilterChanged();
     }
 
     partial void OnSortModeChanged(LibrarySort value)
@@ -388,38 +358,6 @@ public abstract partial class LibraryViewModelBase : ObservableObject
         }
     }
 
-    private LibraryCardViewModel ToCard(LibraryOverviewItem entry)
-    {
-        var item = entry.Item;
-        var snap = item.Snapshot;
-        return new LibraryCardViewModel
-        {
-            LibraryItemId = item.Id,
-            MalId = item.MalId,
-            MediaType = _mediaType,
-            Title = snap?.Title ?? LocalizationManager.Get("Library_NoTitle"),
-            CoverLocalPath = snap?.CoverLocalPath,
-            StatusId = item.StatusId,
-            StatusName = TrackingStatusDisplay.GetDisplayName(item.StatusId, item.Status?.Name),
-            StatusColor = item.Status?.Color,
-            UserRating = RatingParser.EffectiveRating(item.UserRating, item.Score),
-            MalScore = snap?.MalScore,
-            IsFavorite = item.IsFavorite,
-            ProgressWatched = entry.ProgressDone,
-            ProgressTotal = GetTotal(snap),
-            Format = NullIfBlank(snap?.Type),
-            Year = MediaYear.Of(snap),
-            Genres = NameList.Parse(snap?.Genres),
-            Themes = NameList.Parse(snap?.Themes),
-            Demographics = NameList.Parse(snap?.Demographics),
-            ReleaseStatus = NullIfBlank(snap?.Status),
-            Source = NullIfBlank(snap?.Source),
-            AgeRating = AgeRatingCodes.Shorten(snap?.AgeRating),
-            AddedAt = item.AddedAt,
-            UpdatedAt = item.UpdatedAt
-        };
-    }
-
     /// <summary>
     /// Re-derives chip values and counts from the freshly loaded library, keeping whatever
     /// the user had selected if that value still exists.
@@ -428,38 +366,30 @@ public abstract partial class LibraryViewModelBase : ObservableObject
     {
         var options = LibraryFilterEngine.BuildOptions(_allItems);
 
-        _suppressFilter = true;
-        try
-        {
-            Fill(_formatGroup, options.Formats, v => v);
-            Fill(_genreGroup, options.Genres, v => v);
-            Fill(_themeGroup, options.Themes, v => v);
-            Fill(_demographicGroup, options.Demographics, v => v);
-            Fill(_statusGroup, options.ReleaseStatuses, MediaMetadataDisplay.Status);
-            Fill(_sourceGroup, options.Sources, v => v);
-            Fill(_ageRatingGroup, options.AgeRatings, v => v);
+        Fill(_formatGroup, options.Formats);
+        Fill(_genreGroup, options.Genres);
+        Fill(_themeGroup, options.Themes);
+        Fill(_demographicGroup, options.Demographics);
+        Fill(_statusGroup, options.ReleaseStatuses, MediaMetadataDisplay.Status);
+        Fill(_sourceGroup, options.Sources);
+        Fill(_ageRatingGroup, options.AgeRatings);
 
-            YearOptions =
-            [
-                new YearOption(0, LocalizationManager.Get("Library_AnyYear")),
-                .. options.Years.Select(y => new YearOption(y, y.ToString(CultureInfo.InvariantCulture)))
-            ];
-            if (!options.Years.Contains(YearFrom)) YearFrom = 0;
-            if (!options.Years.Contains(YearTo)) YearTo = 0;
-        }
-        finally
-        {
-            _suppressFilter = false;
-        }
+        YearOptions =
+        [
+            new YearOption(0, LocalizationManager.Get("Library_AnyYear")),
+            .. options.Years.Select(y => new YearOption(y, y.ToString(CultureInfo.InvariantCulture)))
+        ];
+        if (!options.Years.Contains(YearFrom)) YearFrom = 0;
+        if (!options.Years.Contains(YearTo)) YearTo = 0;
     }
 
-    private void Fill(FilterGroupViewModel group, IReadOnlyList<FilterOption> options, Func<string, string> label)
+    private void Fill(FilterGroupViewModel group, IReadOnlyList<FilterOption> options, Func<string, string>? label = null)
     {
         var previouslySelected = group.SelectedValues.ToHashSet(StringComparer.OrdinalIgnoreCase);
         group.Chips.Clear();
         foreach (var option in options)
         {
-            group.Chips.Add(new FilterChipViewModel(option.Value, label(option.Value), option.Count, OnFilterChanged)
+            group.Chips.Add(new FilterChipViewModel(option.Value, label?.Invoke(option.Value) ?? option.Value, option.Count, OnFilterChanged)
             {
                 IsSelected = previouslySelected.Contains(option.Value)
             });
@@ -545,15 +475,11 @@ public abstract partial class LibraryViewModelBase : ObservableObject
                 (> 0, _) => $"≥ {filter.YearFrom}",
                 _ => $"≤ {filter.YearTo}"
             };
-            ActiveFilters.Add(new ActiveFilterViewModel(label, () =>
+            ActiveFilters.Add(new ActiveFilterViewModel(label, () => UpdateFilters(() =>
             {
-                // Reset both, then filter once (one of them may already be 0 and not notify).
-                _suppressFilter = true;
                 YearFrom = 0;
                 YearTo = 0;
-                _suppressFilter = false;
-                ApplyFilter();
-            }));
+            })));
         }
 
         if (filter.Rating != RatingFilter.Any)
@@ -593,19 +519,27 @@ public abstract partial class LibraryViewModelBase : ObservableObject
         }
     }
 
-    private void DeselectAll(IEnumerable<FilterChipViewModel> chips)
-    {
-        _suppressFilter = true;
-        try
+    private void DeselectAll(IEnumerable<FilterChipViewModel> chips) =>
+        UpdateFilters(() =>
         {
             foreach (var chip in chips)
                 chip.IsSelected = false;
+        });
+
+    // A batch of chip and range changes should rebuild the visible list only once.
+    private void UpdateFilters(Action update)
+    {
+        var previous = _suppressFilter;
+        _suppressFilter = true;
+        try
+        {
+            update();
         }
         finally
         {
-            _suppressFilter = false;
+            _suppressFilter = previous;
         }
-        ApplyFilter();
+        OnFilterChanged();
     }
 
     private void OnStateChanged()
@@ -617,11 +551,4 @@ public abstract partial class LibraryViewModelBase : ObservableObject
         OnPropertyChanged(nameof(HasContent));
         OnPropertyChanged(nameof(ResultCountText));
     }
-
-    // ── Snapshot → filter data ────────────────────────────────────────────────
-
-    private static string? NullIfBlank(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-
 }

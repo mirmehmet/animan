@@ -3,6 +3,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using AniMan.Core.Common;
 using AniMan.Core.Domain.Enums;
+using AniMan.Core.Interfaces;
 using AniMan.Core.Library;
 using AniMan.Imaging;
 using AniMan.Localization;
@@ -14,6 +15,41 @@ namespace AniMan.ViewModels.Library;
 public partial class LibraryCardViewModel : ObservableObject, ILibraryEntry
 {
     private static readonly ConcurrentDictionary<(string Hex, double Factor), SolidColorBrush> BrushCache = new();
+
+    internal static LibraryCardViewModel FromOverview(LibraryOverviewItem entry, MediaType mediaType)
+    {
+        var item = entry.Item;
+        var snap = item.Snapshot;
+        return new LibraryCardViewModel
+        {
+            LibraryItemId = item.Id,
+            MalId = item.MalId,
+            MediaType = mediaType,
+            Title = snap?.Title ?? LocalizationManager.Get("Library_NoTitle"),
+            CoverLocalPath = snap?.CoverLocalPath,
+            StatusId = item.StatusId,
+            StatusName = TrackingStatusDisplay.GetDisplayName(item.StatusId, item.Status?.Name),
+            StatusColor = item.Status?.Color,
+            UserRating = RatingParser.EffectiveRating(item.UserRating, item.Score),
+            MalScore = snap?.MalScore,
+            IsFavorite = item.IsFavorite,
+            ProgressWatched = entry.ProgressDone,
+            ProgressTotal = mediaType == MediaType.Anime ? snap?.TotalEpisodes : snap?.TotalChapters,
+            Format = NullIfBlank(snap?.Type),
+            Year = MediaYear.Of(snap),
+            Genres = NameList.Parse(snap?.Genres),
+            Themes = NameList.Parse(snap?.Themes),
+            Demographics = NameList.Parse(snap?.Demographics),
+            ReleaseStatus = NullIfBlank(snap?.Status),
+            Source = NullIfBlank(snap?.Source),
+            AgeRating = AgeRatingCodes.Shorten(snap?.AgeRating),
+            AddedAt = item.AddedAt,
+            UpdatedAt = item.UpdatedAt
+        };
+    }
+
+    private static string? NullIfBlank(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     public int LibraryItemId { get; init; }
     public int MalId { get; init; }

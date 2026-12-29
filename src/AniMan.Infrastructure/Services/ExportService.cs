@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using AniMan.Core.Common;
-using AniMan.Core.Domain;
 using AniMan.Core.Domain.Enums;
 using AniMan.Core.Domain.Models;
 using AniMan.Core.Interfaces;
@@ -156,7 +155,7 @@ public sealed class ExportService : IExportService
                     foreach (var item in page)
                     {
                         ct.ThrowIfCancellationRequested();
-                        JsonSerializer.Serialize(writer, ToDto(item), JsonOptions);
+                        JsonSerializer.Serialize(writer, BackupItemMapper.ToDto(item), JsonOptions);
                         exportedCount++;
 
                         if (writer.BytesPending >= 64 * 1024)
@@ -255,8 +254,7 @@ public sealed class ExportService : IExportService
         }
     }
 
-    // Share of the progress bar each phase ends at. Saving is a single fast transaction;
-    // cover downloads are network-bound and take the rest.
+    // Save batches in one transaction, then download covers after commit.
     private const double ReadEndsAt = 0.05;
     private const double SaveEndsAt = 0.25;
 
@@ -374,20 +372,11 @@ public sealed class ExportService : IExportService
                 var localNotes = local.Notes.Count(n => !string.IsNullOrWhiteSpace(n.Content));
                 var localRating = RatingParser.EffectiveRating(local.UserRating, local.Score);
 
-                var backupProgress = mediaType == MediaType.Manga
-                    ? (dto.Chapters ?? []).DistinctBy(c => c.ChapterNumber).Count(c => c.IsRead)
-                    : (dto.Episodes ?? []).DistinctBy(e => e.EpisodeNumber).Count(e => e.IsWatched);
-                var backupNotes = (dto.Notes ?? [])
-                    .Where(n => !string.IsNullOrWhiteSpace(n.Content))
-                    .GroupBy(n => (n.EpisodeNumber, n.ChapterNumber))
-                    .Count();
-                var backupRating = RatingParser.EffectiveRating(dto.UserRating, dto.Score);
-
                 conflicts.Add(new MergeConflict(
                     key,
                     title,
                     new MergeConflictCopy(localProgress, localNotes, localRating, local.UpdatedAt, local.DeletedAt),
-                    new MergeConflictCopy(backupProgress, backupNotes, backupRating, dto.UpdatedAt)));
+                    BackupItemMapper.Describe(dto, mediaType)));
             }
 
             conflicts.Sort((a, b) =>
@@ -664,7 +653,7 @@ public sealed class ExportService : IExportService
                 }
             }
 
-            var entity = BuildEntity(dto, mediaType, statusIds);
+            var entity = BackupItemMapper.ToEntity(dto, mediaType, statusIds);
             if (entity.DeletedAt is { } deletedAt && deletedAt < importNowUtc)
                 importedAgedTrash = true;
             PlanCover(entity, mediaType, batch, batchPendingCovers);
@@ -895,153 +884,6 @@ public sealed class ExportService : IExportService
 
         return map;
     }
-
-    private static int ResolveStatusId(
-        Dictionary<string, int> map, string? statusName, MediaType mediaType)
-    {
-        if (!string.IsNullOrWhiteSpace(statusName) && map.TryGetValue(statusName.Trim(), out var statusId))
-            return statusId;
-
-        // Fall back to the media-appropriate "Plan to …" default, else any status.
-        var fallback = mediaType == MediaType.Anime ? "Plan to watch" : "Plan to read";
-        return map.TryGetValue(fallback, out var planned) ? planned : map.Values.First();
-    }
-
-    // ── Mapping ────────────────────────────────────────────────────────────────
-
-    private static int? SanitizeScore(int? score) => RatingParser.SanitizeLegacyScore(score);
-
-    private static decimal? SanitizeUserRating(decimal? rating) => RatingParser.Normalize(rating);
-
-    private static LibraryItem BuildEntity(
-        LibraryItemDto dto, MediaType mediaType, Dictionary<string, int> statusIds)
-    {
-        var sanitizedScore = SanitizeScore(dto.Score);
-        var sanitizedRating = SanitizeUserRating(dto.UserRating);
-
-        return new LibraryItem
-        {
-            MalId = dto.MalId,
-            MediaType = mediaType,
-            StatusId = ResolveStatusId(statusIds, dto.StatusName, mediaType),
-            Score = sanitizedScore,
-            UserRating = sanitizedRating,
-            IsFavorite = dto.IsFavorite,
-            RewatchCount = Math.Max(0, dto.RewatchCount),
-            LastRewatchDate = dto.LastRewatchDate,
-            StartedAt = dto.StartedAt,
-            CompletedAt = dto.CompletedAt,
-            AddedAt = dto.AddedAt == default ? DateTime.UtcNow : dto.AddedAt,
-            UpdatedAt = dto.UpdatedAt == default ? DateTime.UtcNow : dto.UpdatedAt,
-            DeletedAt = dto.DeletedAt,
-            EpisodeProgress = (dto.Episodes ?? [])
-                .DistinctBy(e => e.EpisodeNumber)
-                .Select(e => new EpisodeProgress
-                {
-                    EpisodeNumber = e.EpisodeNumber, IsWatched = e.IsWatched, WatchedAt = e.WatchedAt
-                }).ToList(),
-            ChapterProgress = (dto.Chapters ?? [])
-                .DistinctBy(c => c.ChapterNumber)
-                .Select(c => new ChapterProgress
-                {
-                    ChapterNumber = c.ChapterNumber, IsRead = c.IsRead, ReadAt = c.ReadAt
-                }).ToList(),
-            Notes = (dto.Notes ?? [])
-                .Where(n => !string.IsNullOrWhiteSpace(n.Content))
-                .GroupBy(n => (n.EpisodeNumber, n.ChapterNumber))
-                .Select(g => g.Last())
-                .Select(n => new Note
-                {
-                    EpisodeNumber = n.EpisodeNumber,
-                    ChapterNumber = n.ChapterNumber,
-                    Content = n.Content,
-                    CreatedAt = n.CreatedAt == default ? DateTime.UtcNow : n.CreatedAt,
-                    UpdatedAt = n.UpdatedAt == default ? DateTime.UtcNow : n.UpdatedAt
-                }).ToList(),
-            StreamingOverrides = (dto.StreamingOverrides ?? [])
-                .Where(o => !string.IsNullOrWhiteSpace(o.PlatformName)
-                            && (string.IsNullOrWhiteSpace(o.Url) || HttpUrlGuard.IsAllowedWebUrl(o.Url, out _)))
-                .Select(o => new UserStreamingOverride
-                {
-                    PlatformName = o.PlatformName.Trim(),
-                    Url = HttpUrlGuard.SanitizeWebUrl(o.Url),
-                    AddedAt = o.AddedAt == default ? DateTime.UtcNow : o.AddedAt
-                }).ToList(),
-            Snapshot = dto.Snapshot is { } snapshot ? BuildSnapshot(snapshot, dto.MalId) : null
-        };
-    }
-
-    private static MediaSnapshot BuildSnapshot(SnapshotDto s, int malId) =>
-        new()
-        {
-            Title = string.IsNullOrWhiteSpace(s.Title) ? $"#{malId}" : s.Title,
-            TitleJapanese = s.TitleJapanese,
-            Synopsis = s.Synopsis,
-            Type = s.Type,
-            Status = s.Status,
-            Studio = s.Studio,
-            TotalEpisodes = s.TotalEpisodes is > 0 ? s.TotalEpisodes : null,
-            TotalChapters = s.TotalChapters is > 0 ? s.TotalChapters : null,
-            TotalVolumes = s.TotalVolumes is > 0 ? s.TotalVolumes : null,
-            AiringStart = s.AiringStart,
-            AiringEnd = s.AiringEnd,
-            Season = s.Season,
-            Year = s.Year,
-            MalScore = s.MalScore,
-            Genres = NameList.Clean(s.Genres) ?? "[]",
-            CoverLocalPath = null,
-            CoverOriginalUrl = HttpUrlGuard.SanitizeWebUrl(s.CoverOriginalUrl),
-            StreamingPlatforms = s.StreamingPlatforms,
-            SnapshotAt = s.SnapshotAt == default ? DateTime.UtcNow : s.SnapshotAt,
-            TitleEnglish = s.TitleEnglish,
-            Themes = NameList.Clean(s.Themes),
-            Demographics = NameList.Clean(s.Demographics),
-            DurationMinutes = s.DurationMinutes is > 0 ? s.DurationMinutes : null,
-            AgeRating = s.AgeRating,
-            Source = s.Source,
-            Authors = NameList.Clean(s.Authors),
-            // Older files carry no version: their snapshots are Legacy and get backfilled.
-            // Partial (fallback-source data) is kept as such, so it is still completed later.
-            DataVersion = s.DataVersion is MediaDataVersion.Partial
-                          or (>= MediaDataVersion.Legacy and <= MediaDataVersion.Current)
-                ? s.DataVersion.Value
-                : MediaDataVersion.Legacy
-        };
-
-    private static LibraryItemDto ToDto(LibraryItem i) => new()
-    {
-        MalId = i.MalId,
-        MediaType = i.MediaType.ToString(),
-        StatusName = i.Status?.Name ?? string.Empty,
-        Score = i.Score,
-        UserRating = i.UserRating,
-        IsFavorite = i.IsFavorite,
-        RewatchCount = i.RewatchCount,
-        LastRewatchDate = i.LastRewatchDate,
-        StartedAt = i.StartedAt,
-        CompletedAt = i.CompletedAt,
-        AddedAt = i.AddedAt,
-        UpdatedAt = i.UpdatedAt,
-        DeletedAt = i.DeletedAt,
-        Snapshot = i.Snapshot is null ? null : new SnapshotDto(
-            i.Snapshot.Title, i.Snapshot.TitleJapanese, i.Snapshot.Synopsis, i.Snapshot.Type,
-            i.Snapshot.Status, i.Snapshot.Studio,
-            i.Snapshot.TotalEpisodes, i.Snapshot.TotalChapters, i.Snapshot.TotalVolumes,
-            i.Snapshot.AiringStart, i.Snapshot.AiringEnd, i.Snapshot.Season, i.Snapshot.Year,
-            i.Snapshot.MalScore, i.Snapshot.Genres, CoverLocalPath: null,
-            i.Snapshot.CoverOriginalUrl, i.Snapshot.StreamingPlatforms, i.Snapshot.SnapshotAt,
-            i.Snapshot.TitleEnglish, i.Snapshot.Themes, i.Snapshot.Demographics,
-            i.Snapshot.DurationMinutes, i.Snapshot.AgeRating, i.Snapshot.Source,
-            i.Snapshot.Authors, i.Snapshot.DataVersion),
-        Episodes = i.EpisodeProgress
-            .Select(e => new EpisodeDto(e.EpisodeNumber, e.IsWatched, e.WatchedAt)).ToList(),
-        Chapters = i.ChapterProgress
-            .Select(c => new ChapterDto(c.ChapterNumber, c.IsRead, c.ReadAt)).ToList(),
-        Notes = i.Notes
-            .Select(n => new NoteDto(n.EpisodeNumber, n.ChapterNumber, n.Content, n.CreatedAt, n.UpdatedAt)).ToList(),
-        StreamingOverrides = i.StreamingOverrides
-            .Select(o => new OverrideDto(o.PlatformName, o.Url, o.AddedAt)).ToList()
-    };
 
     private static async Task UpsertSettingAsync(
         LibraryDbContext db, string key, string value, CancellationToken ct)

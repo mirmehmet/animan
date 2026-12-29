@@ -57,6 +57,32 @@ public class TrackingServiceTests : IDisposable
         ? new(_factory, NullLogger<TrackingService>.Instance, TestDoubles.UnusedCoverStore.Create())
         : new(_factory, NullLogger<TrackingService>.Instance, TestDoubles.UnusedCoverStore.Create(), time);
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task LaterMarks_IncludeOutOfRangeNumbersButIgnoreClearedRows(int itemId)
+    {
+        var service = Create();
+        foreach (var number in new[] { 3, 7, 15, 19 })
+        {
+            if (itemId == 1)
+                await service.SetEpisodeWatchedAsync(itemId, number, true);
+            else
+                await service.SetChapterReadAsync(itemId, number, true);
+        }
+        if (itemId == 1)
+            await service.SetEpisodeWatchedAsync(itemId, 19, false);
+        else
+            await service.SetChapterReadAsync(itemId, 19, false);
+
+        var later = await service.CountMarkedAboveAsync(itemId, 3);
+        later.Value!.Count.Should().Be(2);
+        later.Value.HighestNumber.Should().Be(15);
+        var none = await service.CountMarkedAboveAsync(itemId, 15);
+        none.Value!.Count.Should().Be(0);
+        none.Value.HighestNumber.Should().Be(0);
+    }
+
     [Fact]
     public async Task SetEpisodeWatched_Unwatched_CreatesWatchedRow()
     {
