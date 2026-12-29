@@ -186,6 +186,97 @@ public sealed class CatalogFallbackMergeTests : IDisposable
             .Should().Equal("Real 1", "Real 2");
     }
 
+    [Fact]
+    public async Task OfflineRefresh_KeepsCachedAnimeAndRetriesAfterReconnect()
+    {
+        SeedCompleteAnime(7);
+        _source.SetupSequence(s => s.GetAnimeFullAsync(7, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<SingleResult<AnimeDto>>.Failure("offline", ErrorKind.NoConnection))
+            .ReturnsAsync(Result<SingleResult<AnimeDto>>.Success(new()
+            {
+                Data = new AnimeDto { MalId = 7, Title = "Updated" }
+            }));
+
+        (await Create().GetAnimeAsync(7)).Value!.Title.Should().Be("MAL Title");
+        await _background.WhenIdleAsync();
+        (await StoredAsync(7)).Title.Should().Be("MAL Title");
+
+        (await Create().GetAnimeAsync(7)).Value!.Title.Should().Be("MAL Title");
+        await _background.WhenIdleAsync();
+        (await StoredAsync(7)).Title.Should().Be("Updated");
+        _source.Verify(s => s.GetAnimeFullAsync(7, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task PartialMangaRefresh_FillsMissingSynopsisWithoutReplacingScoreOrGenreLinks()
+    {
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.Manga.Add(new CachedManga
+            {
+                Id = 8, Title = "Original", Score = 9, DataVersion = MediaDataVersion.Current,
+                FetchedAt = DateTime.UtcNow.AddDays(-30)
+            });
+            db.Genres.Add(new CachedGenre { Id = 4, Name = "Comedy", MediaType = "manga" });
+            db.MediaGenres.Add(new CachedMediaGenre { GenreId = 4, MediaId = 8, MediaType = "manga" });
+            await db.SaveChangesAsync();
+        }
+        _source.Setup(s => s.GetMangaFullAsync(8, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<SingleResult<MangaDto>>.Success(new()
+            {
+                Data = new MangaDto
+                {
+                    IsPartial = true, MalId = 8, Title = "Fallback", Score = 6, Synopsis = "New synopsis",
+                    Genres = [new GenreDto { MalId = 0, Name = "Drama" }]
+                }
+            }));
+
+        var service = Create();
+        (await service.GetMangaAsync(8)).Value!.Title.Should().Be("Original");
+        await _background.WhenIdleAsync();
+
+        await using var verify = await _factory.CreateDbContextAsync();
+        var stored = await verify.Manga.AsNoTracking().SingleAsync(m => m.Id == 8);
+        stored.Synopsis.Should().Be("New synopsis");
+        stored.Title.Should().Be("Original");
+        stored.Score.Should().Be(9);
+        stored.DataVersion.Should().Be(MediaDataVersion.Current);
+        (await service.GetGenresAsync(8, "manga")).Value.Should().Equal("Comedy");
+    }
+
+    [Fact]
+    public async Task ConcurrentServices_ReuseOneBackgroundRefreshForTheSameAnime()
+    {
+        SeedCompleteAnime(9);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _source.Setup(s => s.GetAnimeFullAsync(9, It.IsAny<CancellationToken>()))
+            .Returns(async (int id, CancellationToken ct) =>
+            {
+                started.TrySetResult();
+                await release.Task.WaitAsync(ct);
+                return Result<SingleResult<AnimeDto>>.Success(new()
+                {
+                    Data = new AnimeDto { MalId = id, Title = "Updated" }
+                });
+            });
+
+        try
+        {
+            (await Create().GetAnimeAsync(9)).Value!.Title.Should().Be("MAL Title");
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            (await Create().GetAnimeAsync(9)).Value!.Title.Should().Be("MAL Title");
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await _background.WhenIdleAsync();
+        _source.Verify(s => s.GetAnimeFullAsync(9, It.IsAny<CancellationToken>()), Times.Once);
+        (await StoredAsync(9)).Title.Should().Be("Updated");
+    }
+
     public void Dispose()
     {
         StopBackground();
