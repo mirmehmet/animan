@@ -1,4 +1,4 @@
-namespace AniMan.Core.Library;
+namespace AniMan.Controls;
 
 /// <summary>How much a library card shows besides its cover.</summary>
 public enum CardDetail

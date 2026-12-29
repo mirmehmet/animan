@@ -1,9 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
-using AniMan.Core.Common;
-using FluentAssertions;
+using AniMan.ViewModels.Library;
 
-namespace AniMan.Tests.Common;
+namespace AniMan.ViewModelTests;
 
 public class CollectionSyncTests
 {

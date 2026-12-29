@@ -12,8 +12,6 @@ using AniMan.ViewModels;
 using AniMan.ViewModels.Dashboard;
 using AniMan.ViewModels.Detail;
 using AniMan.ViewModels.Library;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Serilog;
@@ -227,13 +225,7 @@ public partial class App : Application
 
     private static async Task RunMigrationsAsync()
     {
-        var catalogFactory = Services.GetRequiredService<IDbContextFactory<CatalogDbContext>>();
-        await using var catalog = await catalogFactory.CreateDbContextAsync();
-        await catalog.Database.MigrateAsync();
-
-        var libraryFactory = Services.GetRequiredService<IDbContextFactory<LibraryDbContext>>();
-        await using var library = await libraryFactory.CreateDbContextAsync();
-        var backup = await LibraryMigrationBackup.MigrateWithBackupAsync(library, Paths.BackupsPath);
+        var backup = await Services.GetRequiredService<DatabaseLifecycle>().InitializeAsync();
         if (backup is not null)
             AppLogger.Information("Library backed up before update: {Path}", backup);
     }
@@ -279,7 +271,7 @@ public partial class App : Application
                 AppLogger.Warning("Background work was still running at shutdown");
             }
             (Services as IDisposable)?.Dispose();
-            SqliteConnection.ClearAllPools();
+            DatabaseLifecycle.ClearConnectionPools();
         }
         catch (Exception ex)
         {

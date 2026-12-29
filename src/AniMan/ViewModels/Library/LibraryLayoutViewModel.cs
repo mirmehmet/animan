@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
 using AniMan.Core.Interfaces;
+using AniMan.Controls;
 using AniMan.Core.Library;
 using CommunityToolkit.Mvvm.ComponentModel;
 using AniMan.Core.Common;

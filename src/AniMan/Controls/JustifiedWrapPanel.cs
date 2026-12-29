@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using AniMan.Core.Library;
 
 namespace AniMan.Controls;
 

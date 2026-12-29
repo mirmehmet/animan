@@ -51,7 +51,7 @@ public partial class SettingsViewModel(
         "Consolas"
     ];
 
-    [ObservableProperty] private string _selectedFont = "Segoe UI";
+    [ObservableProperty] private string _selectedFont = SettingDefaults.FontFamily;
 
     // ── Startup page ──────────────────────────────────────────────────────────
 

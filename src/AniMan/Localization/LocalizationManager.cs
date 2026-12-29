@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Resources;
 using System.Threading;
+using AniMan.Core.Common;
 
 namespace AniMan.Localization;
 
@@ -33,7 +34,7 @@ public static class LocalizationManager
         }
         catch (CultureNotFoundException)
         {
-            culture = CultureInfo.GetCultureInfo("en");
+            culture = CultureInfo.GetCultureInfo(SettingDefaults.Language);
         }
 
         Culture = culture;

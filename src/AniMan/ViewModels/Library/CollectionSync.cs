@@ -1,6 +1,6 @@
 using System.Collections.ObjectModel;
 
-namespace AniMan.Core.Common;
+namespace AniMan.ViewModels.Library;
 
 /// <summary>
 /// Brings an <see cref="ObservableCollection{T}"/> to a new contents and order with as few

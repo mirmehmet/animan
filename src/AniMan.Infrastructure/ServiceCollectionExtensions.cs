@@ -53,6 +53,7 @@ public static class ServiceCollectionExtensions
             options.UseSqlite(libraryConnectionString).AddInterceptors(pragmaInterceptor, libraryWrites));
 
         services.AddSingleton(paths);
+        services.AddSingleton<DatabaseLifecycle>();
         services.AddSingleton<ISettingsService, SettingsService>();
         services.AddSingleton<TenraiRateLimiter>();
 

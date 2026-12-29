@@ -1,7 +1,6 @@
-using AniMan.Core.Library;
-using FluentAssertions;
+using AniMan.Controls;
 
-namespace AniMan.Tests.Library;
+namespace AniMan.ViewModelTests;
 
 public class CardLayoutTests
 {
