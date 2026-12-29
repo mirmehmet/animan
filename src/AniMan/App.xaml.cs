@@ -31,8 +31,12 @@ public partial class App : Application
     private static Serilog.ILogger AppLogger => Log.ForContext<App>();
 
     /// <summary>%APPDATA%\AniMan and the files under it (databases, covers, logs, backups).</summary>
+#if ANIMAN_PERF
+    private static readonly StoragePaths Paths = Performance.Profile;
+#else
     private static readonly StoragePaths Paths = StoragePaths.ForRoot(
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AniMan"));
+#endif
 
     public static void RequestRestart()
     {
@@ -55,6 +59,13 @@ public partial class App : Application
             Services = BuildServiceProvider();
 
             await RunMigrationsAsync();
+#if ANIMAN_PERF
+            if (await Performance.RunWorkerAsync(Services))
+            {
+                Shutdown();
+                return;
+            }
+#endif
 
             var settings = Services.GetRequiredService<ISettingsService>();
 
@@ -75,6 +86,9 @@ public partial class App : Application
             Services.GetRequiredService<CoverStore>().DeleteLeftoverTempFiles();
 
             var mainWindow = Services.GetRequiredService<MainWindow>();
+#if ANIMAN_PERF
+            Performance.Observe(mainWindow, Services);
+#endif
             mainWindow.Show();
             Theming.AppThemeManager.SyncWindowBackground(mainWindow);
 
@@ -91,6 +105,10 @@ public partial class App : Application
         catch (Exception ex)
         {
             AppLogger.Fatal(ex, "Startup failed");
+#if ANIMAN_PERF
+            Performance.Fail(ex);
+            return;
+#else
             var message = ex switch
             {
                 LibraryUpdateException { BackupPath: string path } => string.Format(
@@ -102,6 +120,7 @@ public partial class App : Application
                 message,
                 "AniMan", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             Shutdown(1);
+#endif
         }
     }
 
@@ -187,6 +206,9 @@ public partial class App : Application
         });
 
         services.AddInfrastructure(Paths);
+#if ANIMAN_PERF
+        Performance.UseOfflineSource(services);
+#endif
 
         services.AddSingleton<MainWindow>();
         services.AddSingleton<Wpf.Ui.Abstractions.INavigationViewPageProvider>(

@@ -1,5 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup Condition="'$(Configuration)' == 'Performance'">
+    <DefineConstants>$(DefineConstants);ANIMAN_PERF</DefineConstants>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Performance'">
+    <Compile Include="../../tools/Performance/*.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\AniMan.Core\AniMan.Core.csproj" />
     <ProjectReference Include="..\AniMan.Infrastructure\AniMan.Infrastructure.csproj" />
