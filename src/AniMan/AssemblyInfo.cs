@@ -1,6 +1,8 @@
 using System.Resources;
+using System.Runtime.CompilerServices;
 using System.Windows;
 
+[assembly: InternalsVisibleTo("AniMan.ViewModelTests")]
 [assembly: NeutralResourcesLanguage("en")]
 
 [assembly:ThemeInfo(
