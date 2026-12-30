@@ -59,6 +59,19 @@
          MEDIA CARD  –  hover: scale 1.03 + violet glow shadow
     ═══════════════════════════════════════════════════════════════════════════ -->
 
+    <!-- Two tones keep the inset ring visible over artwork and either theme. -->
+    <Style x:Key="KeyboardFocusRing" TargetType="Control">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Control">
+                    <Border BorderBrush="Black" BorderThickness="1" CornerRadius="4">
+                        <Border BorderBrush="White" BorderThickness="2" CornerRadius="3"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="MediaCard" TargetType="Border">
         <Setter Property="CornerRadius"          Value="{StaticResource CornerMd}"/>
         <Setter Property="BorderBrush"           Value="{DynamicResource HairlineBorderBrush}"/>
@@ -210,7 +223,7 @@
         <Setter Property="FontSize"        Value="13"/>
         <Setter Property="FontWeight"      Value="Medium"/>
         <Setter Property="Cursor"          Value="Hand"/>
-        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
@@ -247,7 +260,7 @@
         <Setter Property="Padding"          Value="16,6"/>
         <Setter Property="FontSize"         Value="12"/>
         <Setter Property="Cursor"           Value="Hand"/>
-        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">

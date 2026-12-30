@@ -117,7 +117,7 @@ public partial class DiscoverPage : SWC.UserControl
         }, DispatcherPriority.Loaded);
     }
 
-    private void Card_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    private void Card_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not DiscoverCardViewModel card) return;
         _detail.Open(card.MalId, card.MediaType, null, "Discover_Title");

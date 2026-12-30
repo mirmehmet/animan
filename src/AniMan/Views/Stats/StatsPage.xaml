@@ -39,15 +39,18 @@
         <!-- Invisible clickable wrapper for chart marks: hand cursor, slight dim on hover -->
         <Style x:Key="ChartHit" TargetType="Button">
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding Tooltip}"/>
             <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="3"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="VerticalContentAlignment" Value="Stretch"/>
             <Setter Property="ToolTipService.InitialShowDelay" Value="150"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}">
+                        <!-- Leave the focus ring room outside the chart text. -->
+                        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
                         </Border>
@@ -112,7 +115,9 @@
                 <!-- ── Headline figures ──────────────────────────────────────── -->
                 <ItemsControl ItemsSource="{Binding Tiles}">
                     <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="4" SizeChanged="OnTileRowSizeChanged"/>
+                        </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:StatTileViewModel}">
@@ -134,7 +139,7 @@
                 </ItemsControl>
 
                 <!-- ── Status + scores ───────────────────────────────────────── -->
-                <UniformGrid Columns="2">
+                <UniformGrid Columns="2" SizeChanged="OnChartRowSizeChanged">
                     <!-- Status: one whole split by status (segmented bar + legend) -->
                     <Border Style="{StaticResource StatCard}">
                         <StackPanel>
@@ -150,7 +155,7 @@
                                 </ItemsControl.ItemContainerStyle>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:StatusSegmentViewModel}">
-                                        <Button Style="{StaticResource ChartHit}" ToolTip="{Binding Tooltip}"
+                                        <Button Style="{StaticResource ChartHit}" ToolTip="{Binding Tooltip}" Focusable="False" Padding="0"
                                                 Command="{Binding DataContext.OpenStatusCommand,
                                                     RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding}">
@@ -159,23 +164,29 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <!-- Legend: identity never by color alone -->
+                            <!-- One tab stop per status, even when the matching bar is too thin for a ring. -->
                             <ItemsControl ItemsSource="{Binding StatusSegments}" Margin="0,12,0,0">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:StatusSegmentViewModel}">
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,16,6">
-                                            <Border Width="10" Height="10" CornerRadius="2"
-                                                    Background="{Binding Brush}" VerticalAlignment="Center"/>
-                                            <TextBlock Text="{Binding Name}" FontSize="12" Margin="6,0,4,0"
-                                                       VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                            <TextBlock Text="{Binding Count}" FontSize="12" FontWeight="SemiBold"
-                                                       VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                                        </StackPanel>
+                                        <Button Style="{StaticResource ChartHit}" Margin="0,0,16,6"
+                                                ToolTip="{Binding Tooltip}"
+                                                Command="{Binding DataContext.OpenStatusCommand,
+                                                    RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Border Width="10" Height="10" CornerRadius="2"
+                                                        Background="{Binding Brush}" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding Name}" FontSize="12" Margin="6,0,4,0"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                                <TextBlock Text="{Binding Count}" FontSize="12" FontWeight="SemiBold"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                            </StackPanel>
+                                        </Button>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
@@ -234,95 +245,96 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="{loc:Loc Stats_Activity}" Style="{StaticResource CardTitle}"
                                        Margin="0" VerticalAlignment="Center"/>
-                            <ComboBox Grid.Column="1" MinWidth="140"
+                            <ComboBox Grid.Column="1" MinWidth="140" AutomationProperties.Name="{loc:Loc Stats_Activity}"
                                       ItemsSource="{Binding PeriodOptions}" DisplayMemberPath="Label"
                                       SelectedItem="{Binding SelectedPeriod}"/>
                         </Grid>
 
-                        <!-- Fixed-size calendar (it never scales with the window) with the period
-                             summary beside it; on a narrow window the summary wraps underneath. -->
+                        <!-- Wrap the summary first, then shrink the calendar only if it still cannot fit. -->
                         <WrapPanel>
-                            <StackPanel Margin="0,0,48,8">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="32"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="16"/>
-                                        <RowDefinition Height="Auto"/>
-                                    </Grid.RowDefinitions>
+                            <Viewbox StretchDirection="DownOnly" Margin="0,0,12,8">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="32"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="16"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
 
-                                    <!-- Weekday labels (Mon / Wed / Fri rows) -->
-                                    <StackPanel Grid.Row="1" Grid.Column="0">
-                                        <TextBlock Text="{loc:Loc Stats_DayMon}" Height="13" FontSize="9" Style="{StaticResource ChartCaption}"/>
-                                        <TextBlock Height="13"/>
-                                        <TextBlock Text="{loc:Loc Stats_DayWed}" Height="13" FontSize="9" Style="{StaticResource ChartCaption}"/>
-                                        <TextBlock Height="13"/>
-                                        <TextBlock Text="{loc:Loc Stats_DayFri}" Height="13" FontSize="9" Style="{StaticResource ChartCaption}"/>
+                                        <!-- Weekday labels (Mon / Wed / Fri rows) -->
+                                        <StackPanel Grid.Row="1" Grid.Column="0">
+                                            <TextBlock Text="{loc:Loc Stats_DayMon}" Height="13" FontSize="9" Style="{StaticResource ChartCaption}"/>
+                                            <TextBlock Height="13"/>
+                                            <TextBlock Text="{loc:Loc Stats_DayWed}" Height="13" FontSize="9" Style="{StaticResource ChartCaption}"/>
+                                            <TextBlock Height="13"/>
+                                            <TextBlock Text="{loc:Loc Stats_DayFri}" Height="13" FontSize="9" Style="{StaticResource ChartCaption}"/>
+                                        </StackPanel>
+
+                                        <!-- Month labels, one slot per week column -->
+                                        <ItemsControl Grid.Row="0" Grid.Column="1" ItemsSource="{Binding HeatWeeks}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type vm:HeatWeekViewModel}">
+                                                    <Canvas Width="13" Height="16">
+                                                        <TextBlock Text="{Binding MonthLabel}" FontSize="10"
+                                                                   Style="{StaticResource ChartCaption}"/>
+                                                    </Canvas>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+
+                                        <!-- The grid: weeks left→right, days top→bottom -->
+                                        <ItemsControl Grid.Row="1" Grid.Column="1" ItemsSource="{Binding HeatWeeks}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type vm:HeatWeekViewModel}">
+                                                    <ItemsControl ItemsSource="{Binding Days}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate DataType="{x:Type vm:HeatDayViewModel}">
+                                                                <Border Width="11" Height="11" Margin="1" CornerRadius="2"
+                                                                        Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                                                        Opacity="{Binding CellOpacity}"
+                                                                        IsHitTestVisible="{Binding IsInRange}"
+                                                                        ToolTip="{Binding Tooltip}"
+                                                                        ToolTipService.InitialShowDelay="100">
+                                                                    <Border CornerRadius="2" Opacity="{Binding Opacity}"
+                                                                            Background="{StaticResource BrandAccentBrush}"/>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </Grid>
+
+                                    <!-- Legend: less → more -->
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
+                                        <TextBlock Text="{loc:Loc Stats_Less}" Style="{StaticResource ChartCaption}"
+                                                   VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <Border Width="11" Height="11" Margin="1" CornerRadius="2" Background="{DynamicResource ControlFillColorDefaultBrush}"/>
+                                        <Border Width="11" Height="11" Margin="1" CornerRadius="2" Background="{DynamicResource ControlFillColorDefaultBrush}">
+                                            <Border CornerRadius="2" Opacity="0.3" Background="{StaticResource BrandAccentBrush}"/>
+                                        </Border>
+                                        <Border Width="11" Height="11" Margin="1" CornerRadius="2" Background="{DynamicResource ControlFillColorDefaultBrush}">
+                                            <Border CornerRadius="2" Opacity="0.5" Background="{StaticResource BrandAccentBrush}"/>
+                                        </Border>
+                                        <Border Width="11" Height="11" Margin="1" CornerRadius="2" Background="{DynamicResource ControlFillColorDefaultBrush}">
+                                            <Border CornerRadius="2" Opacity="0.75" Background="{StaticResource BrandAccentBrush}"/>
+                                        </Border>
+                                        <Border Width="11" Height="11" Margin="1" CornerRadius="2" Background="{StaticResource BrandAccentBrush}"/>
+                                        <TextBlock Text="{loc:Loc Stats_More}" Style="{StaticResource ChartCaption}"
+                                                   VerticalAlignment="Center" Margin="6,0,0,0"/>
                                     </StackPanel>
-
-                                    <!-- Month labels, one slot per week column -->
-                                    <ItemsControl Grid.Row="0" Grid.Column="1" ItemsSource="{Binding HeatWeeks}">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate DataType="{x:Type vm:HeatWeekViewModel}">
-                                                <Canvas Width="13" Height="16">
-                                                    <TextBlock Text="{Binding MonthLabel}" FontSize="10"
-                                                               Style="{StaticResource ChartCaption}"/>
-                                                </Canvas>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-
-                                    <!-- The grid: weeks left→right, days top→bottom -->
-                                    <ItemsControl Grid.Row="1" Grid.Column="1" ItemsSource="{Binding HeatWeeks}">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate DataType="{x:Type vm:HeatWeekViewModel}">
-                                                <ItemsControl ItemsSource="{Binding Days}">
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate DataType="{x:Type vm:HeatDayViewModel}">
-                                                            <Border Width="11" Height="11" Margin="1" CornerRadius="2"
-                                                                    Background="{DynamicResource ControlFillColorDefaultBrush}"
-                                                                    Opacity="{Binding CellOpacity}"
-                                                                    IsHitTestVisible="{Binding IsInRange}"
-                                                                    ToolTip="{Binding Tooltip}"
-                                                                    ToolTipService.InitialShowDelay="100">
-                                                                <Border CornerRadius="2" Opacity="{Binding Opacity}"
-                                                                        Background="{StaticResource BrandAccentBrush}"/>
-                                                            </Border>
-                                                        </DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </Grid>
-
-                                <!-- Legend: less → more -->
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
-                                    <TextBlock Text="{loc:Loc Stats_Less}" Style="{StaticResource ChartCaption}"
-                                               VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                    <Border Width="11" Height="11" Margin="1" CornerRadius="2" Background="{DynamicResource ControlFillColorDefaultBrush}"/>
-                                    <Border Width="11" Height="11" Margin="1" CornerRadius="2" Background="{DynamicResource ControlFillColorDefaultBrush}">
-                                        <Border CornerRadius="2" Opacity="0.3" Background="{StaticResource BrandAccentBrush}"/>
-                                    </Border>
-                                    <Border Width="11" Height="11" Margin="1" CornerRadius="2" Background="{DynamicResource ControlFillColorDefaultBrush}">
-                                        <Border CornerRadius="2" Opacity="0.5" Background="{StaticResource BrandAccentBrush}"/>
-                                    </Border>
-                                    <Border Width="11" Height="11" Margin="1" CornerRadius="2" Background="{DynamicResource ControlFillColorDefaultBrush}">
-                                        <Border CornerRadius="2" Opacity="0.75" Background="{StaticResource BrandAccentBrush}"/>
-                                    </Border>
-                                    <Border Width="11" Height="11" Margin="1" CornerRadius="2" Background="{StaticResource BrandAccentBrush}"/>
-                                    <TextBlock Text="{loc:Loc Stats_More}" Style="{StaticResource ChartCaption}"
-                                               VerticalAlignment="Center" Margin="6,0,0,0"/>
                                 </StackPanel>
-                            </StackPanel>
+                            </Viewbox>
 
                             <!-- Period summary: two columns of figures -->
                             <ItemsControl ItemsSource="{Binding PeriodFigures}" Width="360"
@@ -346,7 +358,7 @@
                 </Border>
 
                 <!-- ── Genres + taste ────────────────────────────────────────── -->
-                <UniformGrid Columns="2">
+                <UniformGrid Columns="2" SizeChanged="OnChartRowSizeChanged">
                     <!-- Top genres: ranked thin bars -->
                     <Border Style="{StaticResource StatCard}">
                         <StackPanel>
@@ -456,7 +468,7 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:ColumnViewModel}">
                                     <Button Style="{StaticResource ChartHit}" ToolTip="{Binding Tooltip}"
-                                            ToolTipService.ShowOnDisabled="True"
+                                            ToolTipService.ShowOnDisabled="True" Padding="0,0,0,3"
                                             IsEnabled="{Binding IsClickable}"
                                             Command="{Binding DataContext.OpenYearsCommand,
                                                 RelativeSource={RelativeSource AncestorType=ItemsControl}}"
