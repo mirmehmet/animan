@@ -313,6 +313,51 @@ public class CatalogServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task IdenticalEpisodeRefresh_UpdatesFreshnessWithoutReinsertingRows()
+    {
+        var old = DateTime.UtcNow.AddDays(-14);
+        _db.Anime.Add(MakeCachedAnime(91, daysOld: 0, totalEpisodes: 2000));
+        _db.Episodes.AddRange(Enumerable.Range(1, 2000).Select(n =>
+            new CachedEpisode { AnimeId = 91, EpisodeNumber = n, Title = $"Episode {n}", FetchedAt = old }));
+        await _db.SaveChangesAsync();
+        var ids = await _db.Episodes.OrderBy(e => e.EpisodeNumber).Select(e => e.Id).ToListAsync();
+        _sourceMock.Setup(s => s.GetAnimeEpisodesAsync(91, 1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<PagedResult<AnimeEpisodeDto>>.Success(new()
+            {
+                Data = Enumerable.Range(1, 2000).Select(n => new AnimeEpisodeDto { MalId = n, Title = $"Episode {n}" }).ToList()
+            }));
+
+        await CreateService().GetAnimeEpisodesAsync(91);
+        await _background.WhenIdleAsync();
+        var rows = await _db.Episodes.AsNoTracking().OrderBy(e => e.EpisodeNumber).ToListAsync();
+        rows.Count(e => ids[e.EpisodeNumber - 1] != e.Id).Should().Be(0);
+        rows.Should().HaveCount(2000).And.OnlyContain(e => e.FetchedAt > old);
+        await CreateService().GetAnimeEpisodesAsync(91);
+        await _background.WhenIdleAsync();
+        _sourceMock.Verify(s => s.GetAnimeEpisodesAsync(91, 1, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Detail_JoinsStreamingRefreshAlreadyStartedByBackground()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var response = new TaskCompletionSource<Result<SingleResult<IReadOnlyList<StreamingDto>>>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        _sourceMock.Setup(s => s.GetAnimeFullAsync(92, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<SingleResult<AnimeDto>>.Success(new() { Data = new AnimeDto { MalId = 92, Title = "Test" } }));
+        _sourceMock.Setup(s => s.GetAnimeStreamingAsync(92, It.IsAny<CancellationToken>()))
+            .Returns(() => { started.TrySetResult(); return response.Task; });
+
+        (await CreateService().GetAnimeAsync(92)).IsSuccess.Should().BeTrue();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var detail = CreateService().GetAnimeStreamingAsync(92, force: true);
+        response.SetResult(Result<SingleResult<IReadOnlyList<StreamingDto>>>.Success(new() { Data = [] }));
+        await _background.WhenIdleAsync();
+        (await detail).IsSuccess.Should().BeTrue();
+        _sourceMock.Verify(s => s.GetAnimeStreamingAsync(92, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task GetAnimeStreamingAsync_CacheHit_DoesNotCallTheSource()
     {
         _db.Anime.Add(MakeCachedAnime(1, daysOld: 0));

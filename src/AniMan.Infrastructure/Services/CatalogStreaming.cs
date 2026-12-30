@@ -22,7 +22,7 @@ internal sealed class CatalogStreaming(
     internal static void ClearCaches() => NegativeStreamingCache.Clear();
 
     internal void QueueRefresh(int malId) =>
-        refresh.Queue("streaming", malId, bg => FetchAndCacheStreamingAsync(malId, bg));
+        refresh.Queue("streaming", malId, bg => FetchStreamingSharedAsync(malId, bg));
 
     internal async Task<Result<IReadOnlyList<CachedAnimeStreaming>>> GetAnimeStreamingAsync(
         int malId, bool force = false, CancellationToken ct = default)

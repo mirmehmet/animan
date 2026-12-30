@@ -308,6 +308,84 @@ public class ImportAtomicityTests : IDisposable
         File.ReadAllBytes(cover).Should().Equal(1, 2, 3, 4);
     }
 
+    [Theory]
+    [InlineData(ImportMode.Merge, true)]
+    [InlineData(ImportMode.Overwrite, true)]
+    [InlineData(ImportMode.Merge, false)]
+    [InlineData(ImportMode.Overwrite, false)]
+    public async Task Import_AfterFirstProgressBatch_CancellationOrRefusedMarkRollsBackEverything(
+        ImportMode mode, bool cancel)
+    {
+        var cover = SeedRichLibraryWithLinkedData();
+        using var db = _factory.CreateDbContext();
+        db.Database.OpenConnection();
+        var connection = (SqliteConnection)db.Database.GetDbConnection();
+        var before = LibraryDataSnapshot.Capture(connection);
+        var items = Enumerable.Range(1, 201).Select(n => new
+        {
+            malId = 1000 + n, mediaType = "Manga", statusName = "Reading",
+            chapters = new[] { new { chapterNumber = n, isRead = true } }
+        });
+        await File.WriteAllTextAsync(_tempFile, System.Text.Json.JsonSerializer.Serialize(new
+        {
+            schemaVersion = 2, exportedAt = DateTime.UtcNow, items
+        }));
+
+        using var cts = new CancellationTokenSource();
+        var progress = new Mock<IProgress<ImportProgress>>();
+        if (cancel)
+        {
+            progress.Setup(p => p.Report(It.Is<ImportProgress>(v => v.Stage == ImportStage.Saving && v.Done == 201)))
+                .Callback(() => cts.Cancel());
+            var import = () => Create().ImportAsync(_tempFile, mode, progress.Object, cts.Token);
+            await import.Should().ThrowAsync<OperationCanceledException>();
+        }
+        else
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER refuse_progress BEFORE INSERT ON ChapterProgress WHEN NEW.ChapterNumber = 201
+                BEGIN SELECT RAISE(ABORT, 'refused chapter'); END;
+                """);
+            var result = await Create().ImportAsync(_tempFile, mode);
+            result.IsSuccess.Should().BeFalse();
+            result.Kind.Should().Be(ErrorKind.LocalData);
+        }
+        before.AssertPreserved(connection);
+        File.ReadAllBytes(cover).Should().Equal(1, 2, 3, 4);
+    }
+
+    [Fact]
+    public async Task Merge_MarksKeepFirstDuplicateFlagTimestampAndNewParentId()
+    {
+        SeedItem(77, MediaType.Manga, statusId: 2);
+        await File.WriteAllTextAsync(_tempFile, """
+            {"schemaVersion":2,"exportedAt":"2026-10-28T12:00:00Z","items":[
+              {"malId":88,"mediaType":"Anime","statusName":"Watching","episodes":[
+                {"episodeNumber":4,"isWatched":false},{"episodeNumber":4,"isWatched":true},
+                {"episodeNumber":8,"isWatched":true,"watchedAt":"2026-01-01T02:00:00.1234567+03:00"}]},
+              {"malId":88,"mediaType":"Manga","statusName":"Reading","chapters":[
+                {"chapterNumber":1,"isRead":true,"readAt":"2026-01-02T10:00:00"},
+                {"chapterNumber":1,"isRead":false},{"chapterNumber":2,"isRead":false}]}
+            ]}
+            """);
+        var result = await Create().ImportAsync(_tempFile, ImportMode.Merge);
+        result.Value!.Imported.Should().Be(2);
+
+        using var db = _factory.CreateDbContext();
+        var episodes = db.EpisodeProgress.Include(e => e.LibraryItem).OrderBy(e => e.EpisodeNumber).ToList();
+        episodes.Should().HaveCount(2).And.OnlyContain(e => e.LibraryItem!.MalId == 88 && e.LibraryItem.MediaType == MediaType.Anime);
+        episodes[0].IsWatched.Should().BeFalse();
+        episodes[0].WatchedAt.Should().BeNull();
+        episodes[1].IsWatched.Should().BeTrue();
+        episodes[1].WatchedAt.Should().Be(new DateTime(2025, 12, 31, 23, 0, 0, DateTimeKind.Utc).AddTicks(1234567));
+        var chapters = db.ChapterProgress.Include(c => c.LibraryItem).OrderBy(c => c.ChapterNumber).ToList();
+        chapters.Should().HaveCount(2).And.OnlyContain(c => c.LibraryItem!.MalId == 88 && c.LibraryItem.MediaType == MediaType.Manga);
+        chapters[0].IsRead.Should().BeTrue();
+        chapters[0].ReadAt.Should().Be(new DateTime(2026, 1, 2, 10, 0, 0, DateTimeKind.Utc));
+        chapters[1].IsRead.Should().BeFalse();
+        chapters[1].ReadAt.Should().BeNull();
+    }
+
     [Fact]
     public async Task Import_Overwrite_DownloadsCoversOutsideTransaction()
     {

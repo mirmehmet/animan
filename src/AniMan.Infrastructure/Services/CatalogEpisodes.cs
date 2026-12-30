@@ -26,15 +26,15 @@ internal sealed class CatalogEpisodes(
         try
         {
             await using var db = await catalogFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            var anime = await db.Anime.AsNoTracking()
-                .FirstOrDefaultAsync(a => a.Id == malId, ct).ConfigureAwait(false);
-
+            var anime = await db.Anime.AsNoTracking().Where(a => a.Id == malId)
+                .Select(a => new { a.TotalEpisodes }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            var totalEpisodes = anime?.TotalEpisodes;
             if (anime is null)
             {
                 var animeResult = await loadAnime(malId, ct).ConfigureAwait(false);
                 if (!animeResult.IsSuccess)
                     return Result<IReadOnlyList<CachedEpisode>>.Failure(animeResult.Error!, animeResult.Kind);
-                anime = animeResult.Value!;
+                totalEpisodes = animeResult.Value!.TotalEpisodes;
             }
 
             var cached = await db.Episodes.AsNoTracking()
@@ -52,7 +52,6 @@ internal sealed class CatalogEpisodes(
                 var oldestFetch = cached.Min(e => e.FetchedAt);
                 if (await refresh.IsStaleAsync(oldestFetch, ct).ConfigureAwait(false))
                 {
-                    var totalEpisodes = anime.TotalEpisodes;
                     refresh.Queue("episodes", malId,
                         bg => FetchAndCacheEpisodesAsync(malId, totalEpisodes, cached, bg));
                 }
@@ -60,7 +59,7 @@ internal sealed class CatalogEpisodes(
                 return Result<IReadOnlyList<CachedEpisode>>.Success(cached);
             }
 
-            return await FetchAndCacheEpisodesAsync(malId, anime.TotalEpisodes, cached, ct).ConfigureAwait(false);
+            return await FetchAndCacheEpisodesAsync(malId, totalEpisodes, cached, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -172,7 +171,21 @@ internal sealed class CatalogEpisodes(
                 return;
             }
 
-            var existing = db.Episodes.Where(e => e.AnimeId == malId);
+            // Compare under the write gate, not against the stale list handed to the caller.
+            var query = db.Episodes.Where(e => e.AnimeId == malId);
+            var existing = await query.AsNoTracking().OrderBy(e => e.EpisodeNumber)
+                .ToListAsync(ct).ConfigureAwait(false);
+            static (int, string?, string?, string?, int?) Content(CachedEpisode e) =>
+                (e.EpisodeNumber, e.Title, e.TitleJapanese, e.AiredAt, e.Duration);
+
+            if (existing.Select(Content).SequenceEqual(episodes.Select(Content)))
+            {
+                if (episodes.Count == 0) return;
+                var fetched = episodes[0].FetchedAt;
+                await query.ExecuteUpdateAsync(s => s.SetProperty(e => e.FetchedAt, fetched), ct).ConfigureAwait(false);
+                return;
+            }
+
             db.Episodes.RemoveRange(existing);
             db.Episodes.AddRange(episodes);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);

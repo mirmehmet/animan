@@ -6,6 +6,7 @@ using AniMan.Core.Domain.Enums;
 using AniMan.Core.Domain.Models;
 using AniMan.Core.Interfaces;
 using AniMan.Infrastructure.Data;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
@@ -558,6 +559,7 @@ public sealed class ExportService : IExportService
             await ClearLibraryAsync(db, ct).ConfigureAwait(false);
         }
 
+        using var marks = new ImportProgressWriter((SqliteTransaction)transaction.GetDbTransaction());
         var statusIds = await EnsureStatusesAsync(db, backup.Statuses, ct).ConfigureAwait(false);
 
         var (existingActiveKeys, existingTrashedIdsByKey) = mode == ImportMode.Merge
@@ -576,6 +578,7 @@ public sealed class ExportService : IExportService
         {
             if (pendingInBatch == 0) return;
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            marks.Flush(ct);
             foreach (var pending in batchPendingCovers)
                 batch.PendingCovers.Add(new PendingCover(pending.Entity.Id, pending.Entity.MalId, pending.MediaType, pending.Url));
             batchPendingCovers.Clear();
@@ -657,6 +660,7 @@ public sealed class ExportService : IExportService
             if (entity.DeletedAt is { } deletedAt && deletedAt < importNowUtc)
                 importedAgedTrash = true;
             PlanCover(entity, mediaType, batch, batchPendingCovers);
+            marks.Stage(entity);
             db.LibraryItems.Add(entity);
             batch.Imported++;
             pendingInBatch++;
@@ -672,6 +676,7 @@ public sealed class ExportService : IExportService
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
 
+        ct.ThrowIfCancellationRequested();
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return Result<ImportBatch>.Success(batch);
     }
