@@ -28,7 +28,7 @@ public class DaysRemainingConverter : IValueConverter, IMultiValueConverter
     {
         if (deletedAt is null) return "?";
         var remaining = TrashPolicy.DaysLeft(deletedAt.Value, DateTime.UtcNow, protectedUntilUtc);
-        var fmt = LocalizationManager.Get("Settings_TrashDaysLeft");
+        var fmt = LocalizationManager.Get(remaining == 1 ? "Settings_TrashOneDayLeft" : "Settings_TrashDaysLeft");
         return string.Format(LocalizationManager.Culture, fmt, remaining);
     }
 }

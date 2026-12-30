@@ -26,6 +26,8 @@ public partial class SettingsPage : UserControl
     /// <summary>A very fast import would only flash the overlay; keep it up long enough to read.</summary>
     private static readonly TimeSpan MinimumOverlayTime = TimeSpan.FromMilliseconds(700);
     private const int MaxDisplayedBackupErrors = 5;
+    private static string BackupFileFilter =>
+        $"{LocalizationManager.Get("Settings_BackupFileType")} (*.AniMan)|*.AniMan";
 
     public SettingsPage(
         SettingsViewModel viewModel,
@@ -84,7 +86,7 @@ public partial class SettingsPage : UserControl
             var dlg = new SaveFileDialog
             {
                 Title = LocalizationManager.Get("Settings_Export"),
-                Filter = "AniMan Backup (*.AniMan)|*.AniMan",
+                Filter = BackupFileFilter,
                 DefaultExt = ".AniMan",
                 AddExtension = true,
                 FileName = $"AniMan-backup-{DateTime.Today:yyyy-MM-dd}"
@@ -125,7 +127,7 @@ public partial class SettingsPage : UserControl
             var dlg = new OpenFileDialog
             {
                 Title = LocalizationManager.Get("Settings_Import"),
-                Filter = "AniMan Backup (*.AniMan)|*.AniMan"
+                Filter = BackupFileFilter
             };
             if (dlg.ShowDialog() != true) return;
 

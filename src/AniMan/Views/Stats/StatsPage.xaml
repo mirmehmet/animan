@@ -182,7 +182,7 @@
                                                 <TextBlock Text="{Binding Name}" FontSize="12" Margin="6,0,4,0"
                                                            VerticalAlignment="Center"
                                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                                <TextBlock Text="{Binding Count}" FontSize="12" FontWeight="SemiBold"
+                                                <TextBlock Text="{Binding Count, StringFormat={}{0:N0}}" FontSize="12" FontWeight="SemiBold"
                                                            VerticalAlignment="Center"
                                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                                             </StackPanel>
@@ -389,7 +389,7 @@
                                                         <Border charts:ProportionalPanel.Weight="{Binding Rest}"/>
                                                     </charts:ProportionalPanel>
                                                 </Grid>
-                                                <TextBlock Grid.Column="2" Text="{Binding Count}" FontSize="12"
+                                                <TextBlock Grid.Column="2" Text="{Binding Count, StringFormat={}{0:N0}}" FontSize="12"
                                                            HorizontalAlignment="Right" VerticalAlignment="Center"
                                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                             </Grid>

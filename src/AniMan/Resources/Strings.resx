@@ -103,11 +103,12 @@
   <data name="Stats_MalMoreGenerous" xml:space="preserve"><value>{0} above MAL on average</value></data>
   <data name="Stats_MalHarsher" xml:space="preserve"><value>{0} below MAL on average</value></data>
   <data name="Stats_ClickToOpen" xml:space="preserve"><value>Click to see them in your library</value></data>
-  <data name="Stats_TipScore" xml:space="preserve"><value>Score {0}: {1} titles</value></data>
-  <data name="Stats_TipTitles" xml:space="preserve"><value>{0}: {1} titles</value></data>
-  <data name="Stats_TipTaste" xml:space="preserve"><value>{0}: you {1} · MAL {2} · {3} titles</value></data>
-  <data name="Stats_TipEpisodesOnDay" xml:space="preserve"><value>{0}: {1} episodes</value></data>
-  <data name="Stats_TipChaptersOnDay" xml:space="preserve"><value>{0}: {1} chapters</value></data>
+  <data name="Stats_StatusSummary" xml:space="preserve"><value>{0}: {1:N0} ({2})</value></data>
+  <data name="Stats_TipScore" xml:space="preserve"><value>Score {0}: {1:N0} titles</value></data>
+  <data name="Stats_TipTitles" xml:space="preserve"><value>{0}: {1:N0} titles</value></data>
+  <data name="Stats_TipTaste" xml:space="preserve"><value>{0}: you {1} · MAL {2} · {3:N0} titles</value></data>
+  <data name="Stats_TipEpisodesOnDay" xml:space="preserve"><value>{0}: {1:N0} episodes</value></data>
+  <data name="Stats_TipChaptersOnDay" xml:space="preserve"><value>{0}: {1:N0} chapters</value></data>
   <data name="Stats_Activity" xml:space="preserve"><value>Activity</value></data>
   <data name="Stats_PeriodLast12" xml:space="preserve"><value>Last 12 months</value></data>
   <data name="Stats_PeriodTopGenre" xml:space="preserve"><value>Top genre</value></data>
@@ -218,11 +219,11 @@
   <data name="MediaStatus_Discontinued" xml:space="preserve"><value>Discontinued</value></data>
   <data name="MediaStatus_NotYetPublished" xml:space="preserve"><value>Not Yet Published</value></data>
   <data name="Detail_RefreshData" xml:space="preserve"><value>Refresh Data</value></data>
-  <data name="Detail_Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Detail_Delete" xml:space="preserve"><value>Move to Trash</value></data>
   <data name="Detail_MalScore" xml:space="preserve"><value>MAL</value></data>
   <data name="Detail_MyRating" xml:space="preserve"><value>My Rating</value></data>
   <data name="Detail_DeleteTitle" xml:space="preserve"><value>Move to trash?</value></data>
-  <data name="Detail_DeleteContent" xml:space="preserve"><value>This item will be moved to trash. You can restore it within 30 days from Settings.</value></data>
+  <data name="Detail_DeleteContent" xml:space="preserve"><value>You can restore this title from Settings within 30 days. Emptying the trash deletes it sooner.</value></data>
   <data name="Detail_DeleteConfirm" xml:space="preserve"><value>Move to Trash</value></data>
 
   <data name="Discover_AnimeTab" xml:space="preserve"><value>Anime</value></data>
@@ -271,13 +272,15 @@
   <data name="Settings_About" xml:space="preserve"><value>About</value></data>
   <data name="Settings_DataSource" xml:space="preserve"><value>Data Source</value></data>
   <data name="Settings_StartupPage" xml:space="preserve"><value>Startup Page</value></data>
-  <data name="Settings_Export" xml:space="preserve"><value>Export Data</value></data>
-  <data name="Settings_ExportDesc" xml:space="preserve"><value>The .AniMan file is unencrypted JSON. Anyone with the file can read your library and notes.</value></data>
-  <data name="Settings_Import" xml:space="preserve"><value>Import Data</value></data>
-  <data name="Settings_ImportDesc" xml:space="preserve"><value>Restore from a backup file (requires restart)</value></data>
+  <data name="Settings_BackupFileType" xml:space="preserve"><value>AniMan backup</value></data>
+  <data name="Settings_Export" xml:space="preserve"><value>Export Backup</value></data>
+  <data name="Settings_ExportDesc" xml:space="preserve"><value>The .AniMan file contains your library, progress and notes as unencrypted JSON. Anyone with the file can read them.</value></data>
+  <data name="Settings_Import" xml:space="preserve"><value>Import Backup</value></data>
+  <data name="Settings_ImportDesc" xml:space="preserve"><value>Import an .AniMan backup. AniMan restarts after a successful import.</value></data>
   <data name="Settings_Trash" xml:space="preserve"><value>Trash</value></data>
   <data name="Settings_TrashEmpty" xml:space="preserve"><value>Trash is empty</value></data>
   <data name="Settings_EmptyTrash" xml:space="preserve"><value>Empty Trash</value></data>
+  <data name="Settings_TrashOneDayLeft" xml:space="preserve"><value>{0} day left</value></data>
   <data name="Settings_TrashDaysLeft" xml:space="preserve"><value>{0} days left</value></data>
   <data name="Settings_EmptyTrashTitle" xml:space="preserve"><value>Empty trash?</value></data>
   <data name="Settings_EmptyTrashContent" xml:space="preserve"><value>All items in trash will be permanently deleted. This cannot be undone.</value></data>
@@ -287,17 +290,17 @@
   <data name="Common_PercentFormat" xml:space="preserve"><value>{0}%</value></data>
   <data name="Settings_ImportProgressTitle" xml:space="preserve"><value>Importing backup</value></data>
   <data name="Settings_ImportStageReading" xml:space="preserve"><value>Reading backup file…</value></data>
-  <data name="Settings_ImportStageSaving" xml:space="preserve"><value>Saving library… {0} / {1}</value></data>
-  <data name="Settings_ImportStageCovers" xml:space="preserve"><value>Downloading covers… {0} / {1}</value></data>
-  <data name="Settings_ImportSummaryImported" xml:space="preserve"><value>{0} items imported.</value></data>
-  <data name="Settings_ImportSummarySkipped" xml:space="preserve"><value>{0} items skipped (already in your library, or invalid).</value></data>
-  <data name="Settings_ImportSummaryCoversFailed" xml:space="preserve"><value>{0} covers could not be downloaded. You can retry later with "{1}" on the item's page.</value></data>
+  <data name="Settings_ImportStageSaving" xml:space="preserve"><value>Saving library… {0:N0} / {1:N0}</value></data>
+  <data name="Settings_ImportStageCovers" xml:space="preserve"><value>Downloading covers… {0:N0} / {1:N0}</value></data>
+  <data name="Settings_ImportSummaryImported" xml:space="preserve"><value>{0:N0} items imported.</value></data>
+  <data name="Settings_ImportSummarySkipped" xml:space="preserve"><value>{0:N0} backup entries skipped because of existing titles, duplicates or invalid data.</value></data>
+  <data name="Settings_ImportSummaryCoversFailed" xml:space="preserve"><value>{0:N0} covers could not be downloaded. You can retry later with "{1}" on the item's page.</value></data>
   <data name="Settings_ExportSuccessTitle" xml:space="preserve"><value>Backup created</value></data>
-  <data name="Settings_ExportSuccessContent" xml:space="preserve"><value>Your library was exported successfully.</value></data>
+  <data name="Settings_ExportSuccessContent" xml:space="preserve"><value>Your .AniMan backup was saved and verified.</value></data>
   <data name="Settings_ExportErrorTitle" xml:space="preserve"><value>Export failed</value></data>
   <data name="Settings_ImportErrorTitle" xml:space="preserve"><value>Import failed</value></data>
   <data name="Settings_ImportModeTitle" xml:space="preserve"><value>How should the backup be imported?</value></data>
-  <data name="Settings_ImportModeContent" xml:space="preserve"><value>Merge adds items from the backup to your current library, skipping ones you already have. Replace deletes your current library and restores everything from the backup.</value></data>
+  <data name="Settings_ImportModeContent" xml:space="preserve"><value>Merge adds new titles and lets you choose what to do when an active backup title is already in your trash. Replace removes your current titles, including those in the trash, and loads titles from the backup.</value></data>
   <data name="Settings_ImportModeMerge" xml:space="preserve"><value>Merge</value></data>
   <data name="Settings_ImportModeOverwrite" xml:space="preserve"><value>Replace</value></data>
   <data name="Settings_Appearance" xml:space="preserve"><value>Appearance</value></data>
@@ -310,15 +313,15 @@
   <data name="Settings_GitHub" xml:space="preserve"><value>Project on GitHub</value></data>
   <data name="Settings_DangerZone" xml:space="preserve"><value>Danger Zone</value></data>
   <data name="Settings_DeleteAllData" xml:space="preserve"><value>Delete All Data</value></data>
-  <data name="Settings_DeleteAllDataDesc" xml:space="preserve"><value>Permanently deletes your library, progress, notes, cached covers, and catalog cache. App preferences, automatic recovery backups (unless selected), and backups you exported are kept.</value></data>
+  <data name="Settings_DeleteAllDataDesc" xml:space="preserve"><value>Permanently clears your library, including the trash, progress, notes, custom statuses and caches. App preferences and exported backups are kept. You can choose whether to delete automatic recovery backups in the next step.</value></data>
   <data name="Settings_DeleteAllDataTitle" xml:space="preserve"><value>Delete all data?</value></data>
   <data name="Settings_DeleteAllDataInstruction" xml:space="preserve"><value>This action is irreversible. To confirm, type the word shown below:</value></data>
   <data name="Settings_DeleteAllDataPlaceholder" xml:space="preserve"><value>Type the word above…</value></data>
   <data name="Settings_DeleteAllDataConfirm" xml:space="preserve"><value>Delete Everything</value></data>
-  <data name="Settings_DeleteAllDataSuccessTitle" xml:space="preserve"><value>Done</value></data>
+  <data name="Settings_DeleteAllDataSuccessTitle" xml:space="preserve"><value>Library data cleared</value></data>
   <data name="Settings_DeleteAllDataSuccessContent" xml:space="preserve"><value>All data has been deleted.</value></data>
   <data name="Settings_DeleteAllDataFailedTitle" xml:space="preserve"><value>Deletion did not complete</value></data>
-  <data name="Settings_DeleteAllDataFailedContent" xml:space="preserve"><value>Not all data could be deleted; some of it may still be there. Please try again. The log file has the details.</value></data>
+  <data name="Settings_DeleteAllDataFailedContent" xml:space="preserve"><value>Some data may already have been deleted. Check what remains before trying again. The log records the failure.</value></data>
 
   <data name="Settings_Font" xml:space="preserve"><value>Font</value></data>
 
@@ -340,12 +343,12 @@
   <data name="Error_RateLimited" xml:space="preserve"><value>Too many requests were sent. Try again in a moment.</value></data>
   <data name="Error_NotFound" xml:space="preserve"><value>This title wasn't found on MyAnimeList.</value></data>
   <data name="Error_Unexpected" xml:space="preserve"><value>Something went wrong.</value></data>
-  <data name="Error_LocalData" xml:space="preserve"><value>Your library data can't be accessed. Try restarting the app.</value></data>
-  <data name="Error_BackupTooLarge" xml:space="preserve"><value>The backup file is too large (256 MB maximum).</value></data>
-  <data name="Error_BackupInvalid" xml:space="preserve"><value>The backup file couldn't be read or isn't valid.</value></data>
+  <data name="Error_LocalData" xml:space="preserve"><value>AniMan couldn't read or save local data. Restart the app and try again.</value></data>
+  <data name="Error_BackupTooLarge" xml:space="preserve"><value>The backup exceeds the 256 MiB limit.</value></data>
+  <data name="Error_BackupInvalid" xml:space="preserve"><value>AniMan couldn't read this file as a valid backup. Check the file or choose another .AniMan backup.</value></data>
   <data name="Error_BackupTooNew" xml:space="preserve"><value>This backup was made with a newer version of AniMan. Update the app and try again.</value></data>
   <data name="Error_BackupEmptyOverwrite" xml:space="preserve"><value>The backup has no items. The operation was stopped so your library isn't deleted.</value></data>
-  <data name="Error_ExportFailed" xml:space="preserve"><value>The backup couldn't be saved. Make sure you can write to the chosen folder.</value></data>
+  <data name="Error_ExportFailed" xml:space="preserve"><value>AniMan couldn't save or verify the backup. Check available disk space and write permissions for the chosen folder.</value></data>
   <data name="Library_ErrorTitle" xml:space="preserve"><value>Couldn't load the library</value></data>
   <data name="Stats_ErrorTitle" xml:space="preserve"><value>Couldn't load statistics</value></data>
   <data name="Notify_AddToLibraryFailed" xml:space="preserve"><value>Couldn't add to library</value></data>
@@ -356,24 +359,24 @@
   <data name="Detail_ErrorTitle" xml:space="preserve"><value>Couldn't load this title</value></data>
   <data name="Notify_FavoriteFailed" xml:space="preserve"><value>Couldn't update favorite</value></data>
   <data name="Notify_RatingSaveFailed" xml:space="preserve"><value>Couldn't save rating</value></data>
-  <data name="Notify_DeleteFailed" xml:space="preserve"><value>Couldn't delete</value></data>
+  <data name="Notify_DeleteFailed" xml:space="preserve"><value>Couldn't move to trash</value></data>
   <data name="Notify_RefreshFailed" xml:space="preserve"><value>Couldn't refresh data</value></data>
-  <data name="Settings_LastBackup" xml:space="preserve"><value>Last backup: {0}</value></data>
-  <data name="Settings_LastBackupNever" xml:space="preserve"><value>No backup yet</value></data>
+  <data name="Settings_LastBackup" xml:space="preserve"><value>Last exported backup: {0}</value></data>
+  <data name="Settings_LastBackupNever" xml:space="preserve"><value>No backup export recorded</value></data>
   <data name="Common_Retry" xml:space="preserve"><value>Try again</value></data>
   <data name="Settings_ImportReplaceConfirmTitle" xml:space="preserve"><value>Replace your whole library?</value></data>
-  <data name="Settings_ImportReplaceConfirmContent" xml:space="preserve"><value>All {0} titles in your library (including the trash) will be deleted, together with their progress and notes, and replaced by {1} titles from the backup. A verified recovery copy will be created before any changes are made.</value></data>
-  <data name="Settings_ImportReplaceEmptyLibraryContent" xml:space="preserve"><value>Your current library has 0 titles to delete. {0} titles from the backup will be added.</value></data>
-  <data name="Settings_ImportDuplicateNotice" xml:space="preserve"><value>{0} duplicate entries in the backup will be skipped.</value></data>
+  <data name="Settings_ImportReplaceConfirmContent" xml:space="preserve"><value>AniMan will create and verify a recovery copy before changing your library. Then it will remove all {0:N0} titles, including those in the trash, with their progress and notes, and add {1:N0} titles from the backup.</value></data>
+  <data name="Settings_ImportReplaceEmptyLibraryContent" xml:space="preserve"><value>Your library is empty. {0:N0} titles will be added from the backup.</value></data>
+  <data name="Settings_ImportDuplicateNotice" xml:space="preserve"><value>{0:N0} duplicate entries in the backup will be skipped.</value></data>
   <data name="Settings_ImportReplaceConfirmButton" xml:space="preserve"><value>Yes, replace</value></data>
   <data name="Settings_ImportMixedTitle" xml:space="preserve"><value>Backup contains invalid entries</value></data>
-  <data name="Settings_ImportMixedContent" xml:space="preserve"><value>Replace was stopped so your current library was not changed. The backup has {0} valid titles and {1} invalid entries.&#10;&#10;You can merge only the valid titles into your existing library instead.</value></data>
+  <data name="Settings_ImportMixedContent" xml:space="preserve"><value>Replace was stopped so your current library was not changed. The backup has {0:N0} valid titles and {1:N0} invalid entries.&#10;&#10;You can merge only the valid titles into your existing library instead.</value></data>
   <data name="Settings_ImportMixedMergeButton" xml:space="preserve"><value>Merge valid items</value></data>
-  <data name="Settings_ImportAllInvalidContent" xml:space="preserve"><value>The operation was stopped because none of the {0} entries in this backup are valid. Your current library was not changed.</value></data>
-  <data name="Settings_ImportErrorRowField" xml:space="preserve"><value>• Row {0}: {1}</value></data>
-  <data name="Settings_ImportErrorRowGeneric" xml:space="preserve"><value>• Row {0}: invalid entry</value></data>
-  <data name="Settings_ImportErrorMore" xml:space="preserve"><value>…and {0} more invalid entries.</value></data>
-  <data name="Settings_ImportSummaryRestored" xml:space="preserve"><value>{0} local items restored from trash.</value></data>
+  <data name="Settings_ImportAllInvalidContent" xml:space="preserve"><value>The operation was stopped because none of the {0:N0} entries in this backup are valid. Your current library was not changed.</value></data>
+  <data name="Settings_ImportErrorRowField" xml:space="preserve"><value>• Row {0:N0}: {1}</value></data>
+  <data name="Settings_ImportErrorRowGeneric" xml:space="preserve"><value>• Row {0:N0}: invalid entry</value></data>
+  <data name="Settings_ImportErrorMore" xml:space="preserve"><value>…and {0:N0} more invalid entries.</value></data>
+  <data name="Settings_ImportSummaryRestored" xml:space="preserve"><value>{0:N0} local items restored from trash.</value></data>
   <data name="Settings_MergeConflictTitle" xml:space="preserve"><value>Merge conflicts</value></data>
   <data name="Settings_MergeConflictIntro" xml:space="preserve"><value>These titles are in your local trash while the backup has active copies. Each defaults to staying in your trash so local notes and progress aren't lost:</value></data>
   <data name="Settings_MergeConflictLegendKeep" xml:space="preserve"><value>• Keep in trash: Local notes and progress stay untouched in the trash.</value></data>
@@ -383,25 +386,25 @@
   <data name="Settings_MergeConflictActionKeep" xml:space="preserve"><value>Keep in trash (keep local notes &amp; progress)</value></data>
   <data name="Settings_MergeConflictActionRestore" xml:space="preserve"><value>Restore local (keep local notes &amp; progress)</value></data>
   <data name="Settings_MergeConflictActionUseBackup" xml:space="preserve"><value>Use backup (replaces local notes &amp; progress)</value></data>
-  <data name="Settings_MergeConflictLocalAnime" xml:space="preserve"><value>Local (trash): {0} watched ep. · {1} notes</value></data>
-  <data name="Settings_MergeConflictLocalManga" xml:space="preserve"><value>Local (trash): {0} read ch. · {1} notes</value></data>
-  <data name="Settings_MergeConflictBackupAnime" xml:space="preserve"><value>Backup (active): {0} watched ep. · {1} notes</value></data>
-  <data name="Settings_MergeConflictBackupManga" xml:space="preserve"><value>Backup (active): {0} read ch. · {1} notes</value></data>
-  <data name="Settings_MergeConflictRatingPart" xml:space="preserve"><value> · Rating {0:0.#}</value></data>
+  <data name="Settings_MergeConflictLocalAnime" xml:space="preserve"><value>Local (trash): {0:N0} watched ep. · {1:N0} notes</value></data>
+  <data name="Settings_MergeConflictLocalManga" xml:space="preserve"><value>Local (trash): {0:N0} read ch. · {1:N0} notes</value></data>
+  <data name="Settings_MergeConflictBackupAnime" xml:space="preserve"><value>Backup (active): {0:N0} watched ep. · {1:N0} notes</value></data>
+  <data name="Settings_MergeConflictBackupManga" xml:space="preserve"><value>Backup (active): {0:N0} read ch. · {1:N0} notes</value></data>
+  <data name="Settings_MergeConflictRatingPart" xml:space="preserve"><value> · Rating {0:0.0}</value></data>
   <data name="Settings_MergeConflictUpdatedPart" xml:space="preserve"><value> · Updated {0}</value></data>
   <data name="Settings_ExportProgressTitle" xml:space="preserve"><value>Exporting backup</value></data>
-  <data name="Settings_ExportStageWriting" xml:space="preserve"><value>Writing library… {0} / {1}</value></data>
+  <data name="Settings_ExportStageWriting" xml:space="preserve"><value>Writing library… {0:N0} / {1:N0}</value></data>
   <data name="Settings_ExportStageVerifying" xml:space="preserve"><value>Verifying backup…</value></data>
-  <data name="Settings_DeleteAllDataScopeDeleted" xml:space="preserve"><value>Will be deleted: your library, progress, notes, custom statuses, cached cover images, and catalog cache.</value></data>
-  <data name="Settings_DeleteAllDataScopeKept" xml:space="preserve"><value>Will be kept: app preferences, backups you exported to other folders, and automatic recovery backups (unless checked below).</value></data>
+  <data name="Settings_DeleteAllDataScopeDeleted" xml:space="preserve"><value>Your library, including the trash, progress, notes, custom statuses, cached covers and catalog cache will be permanently deleted.</value></data>
+  <data name="Settings_DeleteAllDataScopeKept" xml:space="preserve"><value>AniMan keeps your app preferences and exported backups. Automatic recovery backups are kept unless you select the option below.</value></data>
   <data name="Settings_DeleteAllDataIncludeRecovery" xml:space="preserve"><value>Also delete automatic recovery backups</value></data>
-  <data name="Settings_DeleteAllDataIncludeRecoveryCount" xml:space="preserve"><value>Also delete automatic recovery backups ({0} files)</value></data>
+  <data name="Settings_DeleteAllDataIncludeRecoveryCount" xml:space="preserve"><value>Also delete automatic recovery backups ({0:N0} files)</value></data>
   <data name="Settings_DeleteAllDataPartialTitle" xml:space="preserve"><value>Completed with warnings</value></data>
-  <data name="Settings_DeleteAllDataResultCore" xml:space="preserve"><value>Your library, progress, notes, and catalog cache have been deleted.</value></data>
-  <data name="Settings_DeleteAllDataResultCoversFailed" xml:space="preserve"><value>{0} cached cover files could not be deleted (they may still be in use).</value></data>
-  <data name="Settings_DeleteAllDataResultRecoveryDeleted" xml:space="preserve"><value>{0} automatic recovery backups were also deleted.</value></data>
-  <data name="Settings_DeleteAllDataResultRecoveryPartial" xml:space="preserve"><value>Automatic recovery backups: {0} deleted, {1} could not be deleted.</value></data>
-  <data name="Settings_DeleteAllDataResultKeptWithRecovery" xml:space="preserve"><value>Kept: app preferences, {0} automatic recovery backups, and any backups you exported.</value></data>
+  <data name="Settings_DeleteAllDataResultCore" xml:space="preserve"><value>Your library, including the trash, progress, notes and custom statuses, has been cleared. The catalog cache was also cleared.</value></data>
+  <data name="Settings_DeleteAllDataResultCoversFailed" xml:space="preserve"><value>{0:N0} cached cover files could not be deleted (they may still be in use).</value></data>
+  <data name="Settings_DeleteAllDataResultRecoveryDeleted" xml:space="preserve"><value>{0:N0} automatic recovery backups were also deleted.</value></data>
+  <data name="Settings_DeleteAllDataResultRecoveryPartial" xml:space="preserve"><value>Automatic recovery backups: {0:N0} deleted, {1:N0} could not be deleted.</value></data>
+  <data name="Settings_DeleteAllDataResultKeptWithRecovery" xml:space="preserve"><value>Kept: app preferences, {0:N0} automatic recovery backups, and any backups you exported.</value></data>
   <data name="Settings_DeleteAllDataResultKeptDefault" xml:space="preserve"><value>Kept: app preferences and any backups you exported.</value></data>
   <data name="Notify_NoteSaveFailed" xml:space="preserve"><value>Couldn't save note</value></data>
   <data name="Detail_UnsavedNoteLeaveTitle" xml:space="preserve"><value>Unsaved note</value></data>

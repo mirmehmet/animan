@@ -298,7 +298,7 @@ public partial class StatsViewModel : ObservableObject
                 var share = ((double)s.Count / total).ToString("P0", UiCulture);
                 return new StatusSegmentViewModel(
                     s.StatusId, name, s.Count, StatusColors.For(s.StatusId, color),
-                    $"{name}: {s.Count} ({share})\n{Text("Stats_ClickToOpen")}");
+                    $"{string.Format(UiCulture, Text("Stats_StatusSummary"), name, s.Count, share)}\n{Text("Stats_ClickToOpen")}");
             })
             .ToList();
     }
@@ -314,7 +314,7 @@ public partial class StatsViewModel : ObservableObject
             s.Count,
             max > 0 ? ScoreChartHeight * s.Count / max : 0,
             s.Score == meanBucket,
-            string.Format(Text("Stats_TipScore"), s.Score, s.Count))).ToList();
+            string.Format(UiCulture, Text("Stats_TipScore"), s.Score, s.Count))).ToList();
     }
 
     private static List<RankedBarViewModel> BuildTopGenres(LibraryOverview o)
@@ -322,7 +322,7 @@ public partial class StatsViewModel : ObservableObject
         var max = o.TopGenres.Count > 0 ? o.TopGenres[0].Count : 0;
         return o.TopGenres.Select(g => new RankedBarViewModel(
             g.Name, g.Count, max > 0 ? (double)g.Count / max : 0,
-            $"{string.Format(Text("Stats_TipTitles"), g.Name, g.Count)}\n{Text("Stats_ClickToOpen")}")).ToList();
+            $"{string.Format(UiCulture, Text("Stats_TipTitles"), g.Name, g.Count)}\n{Text("Stats_ClickToOpen")}")).ToList();
     }
 
     private static List<TasteRowViewModel> BuildTaste(LibraryOverview o, out double axisMin)
@@ -339,7 +339,7 @@ public partial class StatsViewModel : ObservableObject
         return o.Taste.Select(t => new TasteRowViewModel(
             t.Genre, t.YourMean, t.MalMean, min, axisMax,
             t.YourMean.ToString("0.0", UiCulture),
-            string.Format(Text("Stats_TipTaste"), t.Genre,
+            string.Format(UiCulture, Text("Stats_TipTaste"), t.Genre,
                 t.YourMean.ToString("0.0", UiCulture),
                 t.MalMean.ToString("0.00", UiCulture),
                 t.Count) + "\n" + Text("Stats_ClickToOpen"))).ToList();
@@ -362,7 +362,7 @@ public partial class StatsViewModel : ObservableObject
 
             // Open the library on the years actually present, so its year menus can show them.
             var present = entries.Where(e => e.Year >= b.From && e.Year <= b.To).Select(e => e.Year!.Value).ToList();
-            var tooltip = string.Format(Text("Stats_TipTitles"), name, b.Count);
+            var tooltip = string.Format(UiCulture, Text("Stats_TipTitles"), name, b.Count);
             if (b.Count > 0) tooltip += "\n" + Text("Stats_ClickToOpen");
 
             return new ColumnViewModel(
@@ -421,7 +421,7 @@ public partial class StatsViewModel : ObservableObject
                 var count = summary.DailyUnits.GetValueOrDefault(d);
                 var level = count == 0 || maxDaily == 0 ? 0 : (int)Math.Clamp(Math.Ceiling(4.0 * count / maxDaily), 1, 4);
                 days.Add(new HeatDayViewModel(true, HeatOpacity[level],
-                    string.Format(Text(tipKey), d.ToString("d MMM yyyy", culture), count)));
+                    string.Format(culture, Text(tipKey), d.ToString("d MMM yyyy", culture), count)));
             }
             weeks.Add(new HeatWeekViewModel(monthLabel, days));
         }

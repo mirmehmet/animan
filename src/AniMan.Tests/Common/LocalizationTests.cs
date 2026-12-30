@@ -51,11 +51,11 @@ public class LocalizationTests
         XDocument.Load(path).Root!.Elements("data")
             .ToDictionary(e => e.Attribute("name")!.Value, e => e.Element("value")?.Value ?? "");
 
-    /// <summary>Format item indexes ("{0}", "{1:N0}"), ignoring escaped braces ("{{").</summary>
-    private static HashSet<int> Placeholders(string text) =>
+    /// <summary>Format items ("{0}", "{1:N0}"), ignoring escaped braces ("{{").</summary>
+    private static HashSet<string> Placeholders(string text) =>
         System.Text.RegularExpressions.Regex.Matches(text.Replace("{{", "").Replace("}}", ""), @"\{(\d+)(?:[,:][^}]*)?\}")
-            .Select(m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
-            .ToHashSet();
+            .Select(m => m.Value)
+            .ToHashSet(StringComparer.Ordinal);
 
     [Fact]
     public void EveryErrorKind_HasALocalizedMessage()

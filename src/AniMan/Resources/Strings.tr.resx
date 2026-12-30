@@ -103,11 +103,12 @@
   <data name="Stats_MalMoreGenerous" xml:space="preserve"><value>MAL'dan {0} daha cömert</value></data>
   <data name="Stats_MalHarsher" xml:space="preserve"><value>MAL'dan {0} daha sert</value></data>
   <data name="Stats_ClickToOpen" xml:space="preserve"><value>Kütüphanede görmek için tıkla</value></data>
-  <data name="Stats_TipScore" xml:space="preserve"><value>{0} puan: {1} seri</value></data>
-  <data name="Stats_TipTitles" xml:space="preserve"><value>{0}: {1} seri</value></data>
-  <data name="Stats_TipTaste" xml:space="preserve"><value>{0}: sen {1} · MAL {2} · {3} seri</value></data>
-  <data name="Stats_TipEpisodesOnDay" xml:space="preserve"><value>{0}: {1} bölüm</value></data>
-  <data name="Stats_TipChaptersOnDay" xml:space="preserve"><value>{0}: {1} bölüm</value></data>
+  <data name="Stats_StatusSummary" xml:space="preserve"><value>{0}: {1:N0} ({2})</value></data>
+  <data name="Stats_TipScore" xml:space="preserve"><value>{0} puan: {1:N0} seri</value></data>
+  <data name="Stats_TipTitles" xml:space="preserve"><value>{0}: {1:N0} seri</value></data>
+  <data name="Stats_TipTaste" xml:space="preserve"><value>{0}: sen {1} · MAL {2} · {3:N0} seri</value></data>
+  <data name="Stats_TipEpisodesOnDay" xml:space="preserve"><value>{0}: {1:N0} bölüm</value></data>
+  <data name="Stats_TipChaptersOnDay" xml:space="preserve"><value>{0}: {1:N0} bölüm</value></data>
   <data name="Stats_Activity" xml:space="preserve"><value>Etkinlik</value></data>
   <data name="Stats_PeriodLast12" xml:space="preserve"><value>Son 12 ay</value></data>
   <data name="Stats_PeriodTopGenre" xml:space="preserve"><value>Öne çıkan tür</value></data>
@@ -218,11 +219,11 @@
   <data name="MediaStatus_Discontinued" xml:space="preserve"><value>Yarıda bırakıldı</value></data>
   <data name="MediaStatus_NotYetPublished" xml:space="preserve"><value>Henüz yayınlanmadı</value></data>
   <data name="Detail_RefreshData" xml:space="preserve"><value>Veriyi yenile</value></data>
-  <data name="Detail_Delete" xml:space="preserve"><value>Sil</value></data>
+  <data name="Detail_Delete" xml:space="preserve"><value>Çöp kutusuna taşı</value></data>
   <data name="Detail_MalScore" xml:space="preserve"><value>MAL</value></data>
   <data name="Detail_MyRating" xml:space="preserve"><value>Puanım</value></data>
   <data name="Detail_DeleteTitle" xml:space="preserve"><value>Çöp kutusuna atılsın mı?</value></data>
-  <data name="Detail_DeleteContent" xml:space="preserve"><value>Bu içerik çöp kutusuna taşınacak. Ayarlar'dan 30 gün içinde geri alabilirsin.</value></data>
+  <data name="Detail_DeleteContent" xml:space="preserve"><value>Bu seriyi 30 gün içinde Ayarlar’dan geri yükleyebilirsin. Çöp kutusunu boşaltırsan seri daha erken silinir.</value></data>
   <data name="Detail_DeleteConfirm" xml:space="preserve"><value>Çöp kutusuna at</value></data>
 
   <data name="Discover_AnimeTab" xml:space="preserve"><value>Anime</value></data>
@@ -271,13 +272,15 @@
   <data name="Settings_About" xml:space="preserve"><value>Hakkında</value></data>
   <data name="Settings_DataSource" xml:space="preserve"><value>Veri kaynağı</value></data>
   <data name="Settings_StartupPage" xml:space="preserve"><value>Başlangıç sayfası</value></data>
-  <data name="Settings_Export" xml:space="preserve"><value>Dışa aktar</value></data>
-  <data name="Settings_ExportDesc" xml:space="preserve"><value>.AniMan yedeği şifrelenmemiş JSON biçimindedir. Dosyaya erişen herkes kütüphaneni ve notlarını okuyabilir.</value></data>
-  <data name="Settings_Import" xml:space="preserve"><value>İçe aktar</value></data>
-  <data name="Settings_ImportDesc" xml:space="preserve"><value>Yedek dosyadan geri yükle (yeniden başlatma gerekir)</value></data>
+  <data name="Settings_BackupFileType" xml:space="preserve"><value>AniMan yedeği</value></data>
+  <data name="Settings_Export" xml:space="preserve"><value>Yedeği dışa aktar</value></data>
+  <data name="Settings_ExportDesc" xml:space="preserve"><value>Şifrelenmemiş .AniMan dosyasında kütüphanen, ilerlemen ve notların JSON biçiminde saklanır. Dosyaya erişebilen herkes bu bilgileri okuyabilir.</value></data>
+  <data name="Settings_Import" xml:space="preserve"><value>Yedeği içe aktar</value></data>
+  <data name="Settings_ImportDesc" xml:space="preserve"><value>Bir .AniMan yedeğini içe aktar. İşlem başarıyla tamamlandığında AniMan yeniden başlatılır.</value></data>
   <data name="Settings_Trash" xml:space="preserve"><value>Çöp kutusu</value></data>
   <data name="Settings_TrashEmpty" xml:space="preserve"><value>Çöp kutusu boş</value></data>
   <data name="Settings_EmptyTrash" xml:space="preserve"><value>Çöp kutusunu boşalt</value></data>
+  <data name="Settings_TrashOneDayLeft" xml:space="preserve"><value>{0} gün kaldı</value></data>
   <data name="Settings_TrashDaysLeft" xml:space="preserve"><value>{0} gün kaldı</value></data>
   <data name="Settings_EmptyTrashTitle" xml:space="preserve"><value>Çöp kutusu boşaltılsın mı?</value></data>
   <data name="Settings_EmptyTrashContent" xml:space="preserve"><value>Çöp kutusundaki tüm içerikler kalıcı olarak silinecek. Bu işlem geri alınamaz.</value></data>
@@ -287,17 +290,17 @@
   <data name="Common_PercentFormat" xml:space="preserve"><value>%{0}</value></data>
   <data name="Settings_ImportProgressTitle" xml:space="preserve"><value>Yedek içe aktarılıyor</value></data>
   <data name="Settings_ImportStageReading" xml:space="preserve"><value>Yedek dosyası okunuyor…</value></data>
-  <data name="Settings_ImportStageSaving" xml:space="preserve"><value>Kütüphane kaydediliyor… {0} / {1}</value></data>
-  <data name="Settings_ImportStageCovers" xml:space="preserve"><value>Kapaklar indiriliyor… {0} / {1}</value></data>
-  <data name="Settings_ImportSummaryImported" xml:space="preserve"><value>{0} öğe içe aktarıldı.</value></data>
-  <data name="Settings_ImportSummarySkipped" xml:space="preserve"><value>{0} öğe atlandı (zaten kütüphanede ya da geçersiz).</value></data>
-  <data name="Settings_ImportSummaryCoversFailed" xml:space="preserve"><value>{0} kapak indirilemedi. Öğenin sayfasındaki "{1}" ile daha sonra tekrar deneyebilirsin.</value></data>
+  <data name="Settings_ImportStageSaving" xml:space="preserve"><value>Kütüphane kaydediliyor… {0:N0} / {1:N0}</value></data>
+  <data name="Settings_ImportStageCovers" xml:space="preserve"><value>Kapaklar indiriliyor… {0:N0} / {1:N0}</value></data>
+  <data name="Settings_ImportSummaryImported" xml:space="preserve"><value>{0:N0} öğe içe aktarıldı.</value></data>
+  <data name="Settings_ImportSummarySkipped" xml:space="preserve"><value>Mevcut seriler, yinelenen kayıtlar veya geçersiz veriler nedeniyle {0:N0} yedek kaydı atlandı.</value></data>
+  <data name="Settings_ImportSummaryCoversFailed" xml:space="preserve"><value>{0:N0} kapak indirilemedi. Öğenin sayfasındaki "{1}" ile daha sonra tekrar deneyebilirsin.</value></data>
   <data name="Settings_ExportSuccessTitle" xml:space="preserve"><value>Yedek oluşturuldu</value></data>
-  <data name="Settings_ExportSuccessContent" xml:space="preserve"><value>Kütüphanen başarıyla dışa aktarıldı.</value></data>
+  <data name="Settings_ExportSuccessContent" xml:space="preserve"><value>.AniMan yedeğin kaydedildi ve doğrulandı.</value></data>
   <data name="Settings_ExportErrorTitle" xml:space="preserve"><value>Dışa aktarma başarısız</value></data>
   <data name="Settings_ImportErrorTitle" xml:space="preserve"><value>İçe aktarma başarısız</value></data>
   <data name="Settings_ImportModeTitle" xml:space="preserve"><value>Yedek nasıl içe aktarılsın?</value></data>
-  <data name="Settings_ImportModeContent" xml:space="preserve"><value>Birleştir, yedekteki öğeleri mevcut kütüphanene ekler; zaten sahip olduklarını atlar. Değiştir, mevcut kütüphaneni siler ve her şeyi yedekten geri yükler.</value></data>
+  <data name="Settings_ImportModeContent" xml:space="preserve"><value>Birleştir, yeni serileri ekler. Yedekte aktif olan bir seri çöp kutundaysa ne yapılacağını seçebilirsin. Değiştir, çöp kutusundakiler dahil mevcut serileri kaldırır ve yedekteki serileri yükler.</value></data>
   <data name="Settings_ImportModeMerge" xml:space="preserve"><value>Birleştir</value></data>
   <data name="Settings_ImportModeOverwrite" xml:space="preserve"><value>Değiştir</value></data>
   <data name="Settings_Appearance" xml:space="preserve"><value>Görünüm</value></data>
@@ -310,19 +313,19 @@
   <data name="Settings_GitHub" xml:space="preserve"><value>GitHub'da proje</value></data>
   <data name="Settings_DangerZone" xml:space="preserve"><value>Tehlikeli alan</value></data>
   <data name="Settings_DeleteAllData" xml:space="preserve"><value>Tüm veriyi sil</value></data>
-  <data name="Settings_DeleteAllDataDesc" xml:space="preserve"><value>Kütüphaneni, ilerlemelerini, notlarını, önbellekteki kapakları ve katalog önbelleğini kalıcı olarak siler. Uygulama tercihleri, otomatik kurtarma yedekleri (ayrıca seçilmedikçe) ve dışa aktardığın yedekler korunur.</value></data>
+  <data name="Settings_DeleteAllDataDesc" xml:space="preserve"><value>Çöp kutusu dahil kütüphaneni, ilerlemeni, notlarını, özel takip durumlarını ve önbellekleri kalıcı olarak siler. Uygulama tercihleri ve dışa aktardığın yedekler korunur. Otomatik kurtarma yedeklerinin silinip silinmeyeceğini sonraki adımda seçebilirsin.</value></data>
   <data name="Settings_DeleteAllDataTitle" xml:space="preserve"><value>Tüm veri silinsin mi?</value></data>
   <data name="Settings_DeleteAllDataInstruction" xml:space="preserve"><value>Bu işlem geri alınamaz. Onaylamak için aşağıdaki kelimeyi yaz:</value></data>
   <data name="Settings_DeleteAllDataPlaceholder" xml:space="preserve"><value>Kelimeyi buraya yaz…</value></data>
   <data name="Settings_DeleteAllDataConfirm" xml:space="preserve"><value>Her şeyi sil</value></data>
-  <data name="Settings_DeleteAllDataSuccessTitle" xml:space="preserve"><value>Tamamlandı</value></data>
+  <data name="Settings_DeleteAllDataSuccessTitle" xml:space="preserve"><value>Kütüphane verileri temizlendi</value></data>
   <data name="Settings_DeleteAllDataSuccessContent" xml:space="preserve"><value>Tüm veriler silindi.</value></data>
   <data name="Settings_DeleteAllDataFailedTitle" xml:space="preserve"><value>Silme tamamlanamadı</value></data>
-  <data name="Settings_DeleteAllDataFailedContent" xml:space="preserve"><value>Verilerin hepsi silinemedi, bir kısmı hâlâ duruyor olabilir. Lütfen tekrar dene. Ayrıntılar log dosyasında.</value></data>
+  <data name="Settings_DeleteAllDataFailedContent" xml:space="preserve"><value>Verilerin bir kısmı silinmiş olabilir. Tekrar denemeden önce kalanları kontrol et. Hata günlük dosyasına kaydedildi.</value></data>
 
   <data name="Settings_Font" xml:space="preserve"><value>Yazı tipi</value></data>
 
-  <data name="Common_Restore" xml:space="preserve"><value>Geri al</value></data>
+  <data name="Common_Restore" xml:space="preserve"><value>Geri yükle</value></data>
 
   <data name="Detail_FavoriteTooltip" xml:space="preserve"><value>Favori</value></data>
 
@@ -340,12 +343,12 @@
   <data name="Error_RateLimited" xml:space="preserve"><value>Çok fazla istek gönderildi. Biraz sonra tekrar dene.</value></data>
   <data name="Error_NotFound" xml:space="preserve"><value>Bu kayıt MyAnimeList'te bulunamadı.</value></data>
   <data name="Error_Unexpected" xml:space="preserve"><value>Bir şeyler ters gitti.</value></data>
-  <data name="Error_LocalData" xml:space="preserve"><value>Kütüphane verisine erişilemiyor. Uygulamayı tekrar başlatmayı dene.</value></data>
-  <data name="Error_BackupTooLarge" xml:space="preserve"><value>Yedek dosyası fazlasıyla büyük (en fazla 256 MB).</value></data>
-  <data name="Error_BackupInvalid" xml:space="preserve"><value>Yedek dosyası okunamadı ya da geçersiz.</value></data>
+  <data name="Error_LocalData" xml:space="preserve"><value>AniMan yerel verileri okuyamadı veya kaydedemedi. Uygulamayı yeniden başlatıp tekrar dene.</value></data>
+  <data name="Error_BackupTooLarge" xml:space="preserve"><value>Yedek, 256 MiB sınırını aşıyor.</value></data>
+  <data name="Error_BackupInvalid" xml:space="preserve"><value>AniMan bu dosyayı geçerli bir yedek olarak okuyamadı. Dosyayı kontrol et veya başka bir .AniMan yedeği seç.</value></data>
   <data name="Error_BackupTooNew" xml:space="preserve"><value>Bu yedek AniMan'ın daha yeni bir sürümüyle alınmış. Uygulamayı güncelleyip tekrar dene.</value></data>
   <data name="Error_BackupEmptyOverwrite" xml:space="preserve"><value>Yedekte hiç öğe yok. Kütüphanenin silinmemesi için işlem durduruldu.</value></data>
-  <data name="Error_ExportFailed" xml:space="preserve"><value>Yedek kaydedilemedi. Seçtiğin klasöre yazma izni olduğundan emin ol.</value></data>
+  <data name="Error_ExportFailed" xml:space="preserve"><value>AniMan yedeği kaydedemedi veya doğrulayamadı. Seçtiğin klasörün yazma iznini ve boş disk alanını kontrol et.</value></data>
   <data name="Library_ErrorTitle" xml:space="preserve"><value>Kütüphane yüklenemedi</value></data>
   <data name="Stats_ErrorTitle" xml:space="preserve"><value>İstatistikler yüklenemedi</value></data>
   <data name="Notify_AddToLibraryFailed" xml:space="preserve"><value>Kütüphaneye eklenemedi</value></data>
@@ -356,24 +359,24 @@
   <data name="Detail_ErrorTitle" xml:space="preserve"><value>Bu kayıt yüklenemedi</value></data>
   <data name="Notify_FavoriteFailed" xml:space="preserve"><value>Favori güncellenemedi</value></data>
   <data name="Notify_RatingSaveFailed" xml:space="preserve"><value>Puan kaydedilemedi</value></data>
-  <data name="Notify_DeleteFailed" xml:space="preserve"><value>Silinemedi</value></data>
+  <data name="Notify_DeleteFailed" xml:space="preserve"><value>Çöp kutusuna taşınamadı</value></data>
   <data name="Notify_RefreshFailed" xml:space="preserve"><value>Veriler yenilenemedi</value></data>
-  <data name="Settings_LastBackup" xml:space="preserve"><value>Son yedek: {0}</value></data>
-  <data name="Settings_LastBackupNever" xml:space="preserve"><value>Henüz yedek alınmadı</value></data>
+  <data name="Settings_LastBackup" xml:space="preserve"><value>Dışa aktarılan son yedek: {0}</value></data>
+  <data name="Settings_LastBackupNever" xml:space="preserve"><value>Kayıtlı yedek dışa aktarma tarihi yok</value></data>
   <data name="Common_Retry" xml:space="preserve"><value>Tekrar dene</value></data>
   <data name="Settings_ImportReplaceConfirmTitle" xml:space="preserve"><value>Kütüphanen tamamen değiştirilsin mi?</value></data>
-  <data name="Settings_ImportReplaceConfirmContent" xml:space="preserve"><value>Kütüphanendeki {0} serinin tamamı (çöp kutusu dahil), ilerlemeleri ve notlarıyla birlikte silinecek; yerine yedekten {1} seri eklenecek. Değişiklikten önce doğrulanmış bir kurtarma kopyası alınacak.</value></data>
-  <data name="Settings_ImportReplaceEmptyLibraryContent" xml:space="preserve"><value>Mevcut kütüphanende silinecek kayıt yok (0 seri). Yedekten {0} seri eklenecek.</value></data>
-  <data name="Settings_ImportDuplicateNotice" xml:space="preserve"><value>Yedekteki {0} yinelenen kayıt atlanacak.</value></data>
+  <data name="Settings_ImportReplaceConfirmContent" xml:space="preserve"><value>AniMan kütüphaneni değiştirmeden önce bir kurtarma kopyası oluşturup doğrulayacak. Ardından çöp kutusundakiler dahil {0:N0} seriyi, ilerlemeleri ve notlarıyla birlikte silip yedekten {1:N0} seri ekleyecek.</value></data>
+  <data name="Settings_ImportReplaceEmptyLibraryContent" xml:space="preserve"><value>Kütüphanen boş. Yedekten {0:N0} seri eklenecek.</value></data>
+  <data name="Settings_ImportDuplicateNotice" xml:space="preserve"><value>Yedekteki {0:N0} yinelenen kayıt atlanacak.</value></data>
   <data name="Settings_ImportReplaceConfirmButton" xml:space="preserve"><value>Evet, değiştir</value></data>
   <data name="Settings_ImportMixedTitle" xml:space="preserve"><value>Yedekte geçersiz kayıtlar var</value></data>
-  <data name="Settings_ImportMixedContent" xml:space="preserve"><value>Mevcut kütüphanen korunarak Değiştir işlemi durduruldu. Yedekte {0} geçerli seri ve {1} geçersiz kayıt bulundu.&#10;&#10;İstersen yalnızca geçerli kayıtları mevcut kütüphanenle birleştirebilirsin.</value></data>
+  <data name="Settings_ImportMixedContent" xml:space="preserve"><value>Mevcut kütüphanen korunarak Değiştir işlemi durduruldu. Yedekte {0:N0} geçerli seri ve {1:N0} geçersiz kayıt bulundu.&#10;&#10;İstersen yalnızca geçerli kayıtları mevcut kütüphanenle birleştirebilirsin.</value></data>
   <data name="Settings_ImportMixedMergeButton" xml:space="preserve"><value>Geçerli kayıtları birleştir</value></data>
-  <data name="Settings_ImportAllInvalidContent" xml:space="preserve"><value>Yedekteki {0} kaydın hiçbiri geçerli olmadığı için işlem durduruldu. Mevcut kütüphanen değiştirilmedi.</value></data>
-  <data name="Settings_ImportErrorRowField" xml:space="preserve"><value>• Satır {0}: {1}</value></data>
-  <data name="Settings_ImportErrorRowGeneric" xml:space="preserve"><value>• Satır {0}: geçersiz kayıt</value></data>
-  <data name="Settings_ImportErrorMore" xml:space="preserve"><value>…ve {0} geçersiz kayıt daha.</value></data>
-  <data name="Settings_ImportSummaryRestored" xml:space="preserve"><value>{0} yerel kayıt çöp kutusundan geri yüklendi.</value></data>
+  <data name="Settings_ImportAllInvalidContent" xml:space="preserve"><value>Yedekteki {0:N0} kaydın hiçbiri geçerli olmadığı için işlem durduruldu. Mevcut kütüphanen değiştirilmedi.</value></data>
+  <data name="Settings_ImportErrorRowField" xml:space="preserve"><value>• Satır {0:N0}: {1}</value></data>
+  <data name="Settings_ImportErrorRowGeneric" xml:space="preserve"><value>• Satır {0:N0}: geçersiz kayıt</value></data>
+  <data name="Settings_ImportErrorMore" xml:space="preserve"><value>…ve {0:N0} geçersiz kayıt daha.</value></data>
+  <data name="Settings_ImportSummaryRestored" xml:space="preserve"><value>{0:N0} yerel kayıt çöp kutusundan geri yüklendi.</value></data>
   <data name="Settings_MergeConflictTitle" xml:space="preserve"><value>Birleştirme çakışmaları</value></data>
   <data name="Settings_MergeConflictIntro" xml:space="preserve"><value>Bu kayıtlar yerel çöp kutunda bulunuyor, ancak yedekte aktif kopyaları var. Yerel notlarını ve ilerlemeni korumak için varsayılan seçim çöp kutusunda bırakmaktır:</value></data>
   <data name="Settings_MergeConflictLegendKeep" xml:space="preserve"><value>• Çöp kutusunda koru: Yerel notlar ve ilerleme çöp kutusunda kalır.</value></data>
@@ -383,25 +386,25 @@
   <data name="Settings_MergeConflictActionKeep" xml:space="preserve"><value>Çöp kutusunda koru (yerel veriyi koru)</value></data>
   <data name="Settings_MergeConflictActionRestore" xml:space="preserve"><value>Yereli geri yükle (yerel veriyi koru)</value></data>
   <data name="Settings_MergeConflictActionUseBackup" xml:space="preserve"><value>Yedekten al (yerel veriyi değiştirir)</value></data>
-  <data name="Settings_MergeConflictLocalAnime" xml:space="preserve"><value>Yerel (çöp kutusu): {0} izlenen bölüm · {1} not</value></data>
-  <data name="Settings_MergeConflictLocalManga" xml:space="preserve"><value>Yerel (çöp kutusu): {0} okunan bölüm · {1} not</value></data>
-  <data name="Settings_MergeConflictBackupAnime" xml:space="preserve"><value>Yedek (aktif): {0} izlenen bölüm · {1} not</value></data>
-  <data name="Settings_MergeConflictBackupManga" xml:space="preserve"><value>Yedek (aktif): {0} okunan bölüm · {1} not</value></data>
-  <data name="Settings_MergeConflictRatingPart" xml:space="preserve"><value> · Puan {0:0.#}</value></data>
+  <data name="Settings_MergeConflictLocalAnime" xml:space="preserve"><value>Yerel (çöp kutusu): {0:N0} izlenen bölüm · {1:N0} not</value></data>
+  <data name="Settings_MergeConflictLocalManga" xml:space="preserve"><value>Yerel (çöp kutusu): {0:N0} okunan bölüm · {1:N0} not</value></data>
+  <data name="Settings_MergeConflictBackupAnime" xml:space="preserve"><value>Yedek (aktif): {0:N0} izlenen bölüm · {1:N0} not</value></data>
+  <data name="Settings_MergeConflictBackupManga" xml:space="preserve"><value>Yedek (aktif): {0:N0} okunan bölüm · {1:N0} not</value></data>
+  <data name="Settings_MergeConflictRatingPart" xml:space="preserve"><value> · Puan {0:0.0}</value></data>
   <data name="Settings_MergeConflictUpdatedPart" xml:space="preserve"><value> · Güncelleme {0}</value></data>
   <data name="Settings_ExportProgressTitle" xml:space="preserve"><value>Yedek dışa aktarılıyor</value></data>
-  <data name="Settings_ExportStageWriting" xml:space="preserve"><value>Kütüphane yazılıyor… {0} / {1}</value></data>
+  <data name="Settings_ExportStageWriting" xml:space="preserve"><value>Kütüphane yazılıyor… {0:N0} / {1:N0}</value></data>
   <data name="Settings_ExportStageVerifying" xml:space="preserve"><value>Yedek doğrulanıyor…</value></data>
-  <data name="Settings_DeleteAllDataScopeDeleted" xml:space="preserve"><value>Silinecekler: kütüphanen, ilerlemelerin, notların, özel takip durumları, önbellekteki kapak resimleri ve katalog önbelleği.</value></data>
-  <data name="Settings_DeleteAllDataScopeKept" xml:space="preserve"><value>Korunacaklar: uygulama tercihleri, başka klasörlere dışa aktardığın yedekler ve otomatik kurtarma yedekleri (aşağıda ayrıca seçilmedikçe).</value></data>
+  <data name="Settings_DeleteAllDataScopeDeleted" xml:space="preserve"><value>Çöp kutusu dahil kütüphanen, ilerlemen, notların, özel takip durumların, önbellekteki kapaklar ve katalog önbelleği kalıcı olarak silinecek.</value></data>
+  <data name="Settings_DeleteAllDataScopeKept" xml:space="preserve"><value>AniMan uygulama tercihlerini ve dışa aktardığın yedekleri korur. Aşağıdaki seçeneği işaretlemediğin sürece otomatik kurtarma yedekleri de korunur.</value></data>
   <data name="Settings_DeleteAllDataIncludeRecovery" xml:space="preserve"><value>Otomatik kurtarma yedeklerini de sil</value></data>
-  <data name="Settings_DeleteAllDataIncludeRecoveryCount" xml:space="preserve"><value>Otomatik kurtarma yedeklerini de sil ({0} dosya)</value></data>
+  <data name="Settings_DeleteAllDataIncludeRecoveryCount" xml:space="preserve"><value>Otomatik kurtarma yedeklerini de sil ({0:N0} dosya)</value></data>
   <data name="Settings_DeleteAllDataPartialTitle" xml:space="preserve"><value>Uyarılarla tamamlandı</value></data>
-  <data name="Settings_DeleteAllDataResultCore" xml:space="preserve"><value>Kütüphanen, ilerlemelerin, notların ve katalog önbelleği silindi.</value></data>
-  <data name="Settings_DeleteAllDataResultCoversFailed" xml:space="preserve"><value>{0} önbellek kapak dosyası silinemedi (dosyalar kullanımda olabilir).</value></data>
-  <data name="Settings_DeleteAllDataResultRecoveryDeleted" xml:space="preserve"><value>{0} otomatik kurtarma yedeği de silindi.</value></data>
-  <data name="Settings_DeleteAllDataResultRecoveryPartial" xml:space="preserve"><value>Otomatik kurtarma yedekleri: {0} silindi, {1} silinemedi.</value></data>
-  <data name="Settings_DeleteAllDataResultKeptWithRecovery" xml:space="preserve"><value>Korunanlar: uygulama tercihleri, {0} otomatik kurtarma yedeği ve dışa aktardığın yedekler.</value></data>
+  <data name="Settings_DeleteAllDataResultCore" xml:space="preserve"><value>Çöp kutusu dahil kütüphanen, ilerlemen, notların ve özel takip durumların silindi. Katalog önbelleği de temizlendi.</value></data>
+  <data name="Settings_DeleteAllDataResultCoversFailed" xml:space="preserve"><value>{0:N0} önbellek kapak dosyası silinemedi (dosyalar kullanımda olabilir).</value></data>
+  <data name="Settings_DeleteAllDataResultRecoveryDeleted" xml:space="preserve"><value>{0:N0} otomatik kurtarma yedeği de silindi.</value></data>
+  <data name="Settings_DeleteAllDataResultRecoveryPartial" xml:space="preserve"><value>Otomatik kurtarma yedekleri: {0:N0} silindi, {1:N0} silinemedi.</value></data>
+  <data name="Settings_DeleteAllDataResultKeptWithRecovery" xml:space="preserve"><value>Korunanlar: uygulama tercihleri, {0:N0} otomatik kurtarma yedeği ve dışa aktardığın yedekler.</value></data>
   <data name="Settings_DeleteAllDataResultKeptDefault" xml:space="preserve"><value>Korunanlar: uygulama tercihleri ve dışa aktardığın yedekler.</value></data>
   <data name="Notify_NoteSaveFailed" xml:space="preserve"><value>Not kaydedilemedi</value></data>
   <data name="Detail_UnsavedNoteLeaveTitle" xml:space="preserve"><value>Kaydedilmemiş not var</value></data>
