@@ -30,8 +30,8 @@ A modern WPF desktop app for tracking anime and manga, powered by the [Tenrai](h
 - Streaming platform availability with direct links to providers (Crunchyroll, Netflix, Disney+, Prime Video, etc.)
 - Cover art downloaded and cached locally
 - Stats dashboard for anime and manga: watch time, activity calendar, score distribution, top genres, your taste vs MAL and release years — click a status, genre or year to open your library filtered
-- Export & import your library as a portable JSON backup (Merge or Overwrite), with a progress window and summary; backups from older versions still import
-- Your library is copied automatically before an app update changes its database, and Settings shows when you last exported a backup
+- Export and import your library as a portable `.AniMan` backup using Merge or Replace. AniMan reads v1 and v2 backups.
+- AniMan creates verified recovery copies before upgrading an existing library database and before replacing a library that contains titles or custom statuses. Settings shows when you last exported a portable backup.
 - Clear, localized error messages with a Retry button when something cannot load or save
 - Light / Dark / System theme with violet accent
 - Turkish and English localization
@@ -43,7 +43,7 @@ A modern WPF desktop app for tracking anime and manga, powered by the [Tenrai](h
 - **WPF + WPF UI 4** — UI framework and Fluent controls
 - **CommunityToolkit.Mvvm** — MVVM source generators
 - **Tenrai + AniList** — MyAnimeList metadata over REST, with AniList's GraphQL API standing in when the primary cannot answer
-- **EF Core 9 + SQLite** — Two separate databases: `catalog.db` (disposable API cache) and `library.db` (user data)
+- **EF Core 10 + SQLite** — `catalog.db` stores API metadata and `library.db` stores your library and settings
 - **Polly** — Retry and resilience for API calls
 - **Serilog** — Structured daily rolling logs
 - **xUnit** — Unit and integration tests
@@ -52,24 +52,26 @@ A modern WPF desktop app for tracking anime and manga, powered by the [Tenrai](h
 
 ## Data
 
-All user data lives under `%APPDATA%\AniMan\`:
+AniMan stores its local profile under `%APPDATA%\AniMan\`. You choose where to save exported `.AniMan` files.
 
 ```
 AniMan/
-├── catalog.db    — API metadata cache (can be deleted safely)
+├── catalog.db    — rebuildable API metadata cache
 ├── library.db    — your library, progress, notes, ratings and settings
 ├── covers/       — downloaded cover images
-├── backups/      — automatic copies of library.db made before an update changes the database (last 3 kept)
+├── backups/      — verified SQLite copies (3 recent copies retained per operation)
 └── logs/         — daily log files
 ```
+
+[Backups and recovery](docs/backup-and-recovery.md) covers what each backup contains, how to restore it, and what to do if an update fails. Portable backups are readable, unencrypted JSON and may contain private notes.
 
 ---
 
 ## Download
 
-Go to **[Releases](https://github.com/mirmehmet/animan/releases)** and grab the latest `AniMan-vX.Y.Z.exe` (or `AniMan.exe`). No installation or .NET runtime required — just run it.
+On 64-bit Windows, download `AniMan-vX.Y.Z.exe` and its `.sha256` file from [GitHub Releases](https://github.com/mirmehmet/animan/releases). The self-contained executable runs directly and includes the .NET runtime. To update, close AniMan and run the new executable. It opens the same Windows profile data.
 
-Windows may show a SmartScreen warning because the exe isn't code-signed: choose **More info → Run anyway**. To check your download, compare its SHA-256 with the `.sha256` file on the release page:
+Compare the executable's SHA-256 with the value in the `.sha256` file from the same release before running it. Windows may show a SmartScreen warning because the executable is unsigned.
 
 ```powershell
 Get-FileHash .\AniMan-vX.Y.Z.exe -Algorithm SHA256
@@ -79,29 +81,23 @@ Get-FileHash .\AniMan-vX.Y.Z.exe -Algorithm SHA256
 
 ## Build & Run
 
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download). Windows only (WPF).
+Build on 64-bit Windows with the [.NET SDK](https://dotnet.microsoft.com/download) version pinned in [`global.json`](global.json).
 
-```bash
+```powershell
 git clone https://github.com/mirmehmet/animan.git
 cd animan
-dotnet restore AniMan.slnx
-dotnet build AniMan.slnx
-dotnet run --project src/AniMan/AniMan.csproj
+dotnet restore AniMan.slnx --locked-mode
+dotnet build AniMan.slnx -c Release --no-restore
 ```
 
-To produce a single self-contained executable:
+The [development guide](docs/development.md) includes isolated app runs, tests and the publish command for `publish/AniMan.exe`.
 
-```bash
-dotnet publish src/AniMan/AniMan.csproj -c Release -r win-x64 -o publish
-```
+## Documentation
 
-Output: `publish/AniMan.exe` — no .NET installation needed on the target machine.
-
-To run tests:
-
-```bash
-dotnet test AniMan.slnx
-```
+- [Architecture](docs/architecture.md)
+- [Data compatibility](docs/data-compatibility.md)
+- [Backups and recovery](docs/backup-and-recovery.md)
+- [Development](docs/development.md)
 
 ---
 
