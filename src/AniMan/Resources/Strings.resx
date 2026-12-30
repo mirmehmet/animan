@@ -332,6 +332,7 @@
   <data name="App_UnexpectedErrorTitle" xml:space="preserve"><value>Unexpected Error</value></data>
   <data name="App_UnexpectedError" xml:space="preserve"><value>An unexpected error occurred. Details were written to the log file.</value></data>
   <data name="App_StartupFailed" xml:space="preserve"><value>AniMan failed to start. Details were written to the log file.</value></data>
+  <data name="App_InvalidProfilePath" xml:space="preserve"><value>Use --profile-dir once, followed by the full path to the profile directory.</value></data>
   <data name="MediaStatus_Cancelled" xml:space="preserve"><value>Cancelled</value></data>
   <data name="StartupPage_Dashboard" xml:space="preserve"><value>Home</value></data>
   <data name="StartupPage_Anime" xml:space="preserve"><value>Anime</value></data>

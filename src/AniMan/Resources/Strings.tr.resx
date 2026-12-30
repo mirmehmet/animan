@@ -332,6 +332,7 @@
   <data name="App_UnexpectedErrorTitle" xml:space="preserve"><value>Beklenmeyen hata</value></data>
   <data name="App_UnexpectedError" xml:space="preserve"><value>Beklenmeyen bir hata oluştu. Ayrıntılar log dosyasına yazıldı.</value></data>
   <data name="App_StartupFailed" xml:space="preserve"><value>AniMan başlatılamadı. Ayrıntılar log dosyasına yazıldı.</value></data>
+  <data name="App_InvalidProfilePath" xml:space="preserve"><value>--profile-dir seçeneğini bir kez kullan ve ardından profil klasörünün tam yolunu yaz.</value></data>
   <data name="MediaStatus_Cancelled" xml:space="preserve"><value>İptal edildi</value></data>
   <data name="StartupPage_Dashboard" xml:space="preserve"><value>Ana sayfa</value></data>
   <data name="StartupPage_Anime" xml:space="preserve"><value>Anime</value></data>

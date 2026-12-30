@@ -30,13 +30,7 @@ public partial class App : Application
 
     private static Serilog.ILogger AppLogger => Log.ForContext<App>();
 
-    /// <summary>%APPDATA%\AniMan and the files under it (databases, covers, logs, backups).</summary>
-#if ANIMAN_PERF
-    private static readonly StoragePaths Paths = Performance.Profile;
-#else
-    private static readonly StoragePaths Paths = StoragePaths.ForRoot(
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AniMan"));
-#endif
+    private static StoragePaths Paths { get; set; } = null!;
 
     public static void RequestRestart()
     {
@@ -48,14 +42,13 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        Paths.CreateFolders();
-
-        ConfigureSerilog();
-
-        AppLogger.Information("AniMan starting up");
-
         try
         {
+            Paths = ResolvePaths(e.Args);
+            Paths.CreateFolders();
+            ConfigureSerilog();
+            AppLogger.Information("AniMan starting up");
+
             Services = BuildServiceProvider();
 
             await RunMigrationsAsync();
@@ -111,6 +104,7 @@ public partial class App : Application
 #else
             var message = ex switch
             {
+                InvalidProfilePathException => LocalizationManager.Get("App_InvalidProfilePath"),
                 LibraryUpdateException { BackupPath: string path } => string.Format(
                     LocalizationManager.Culture, LocalizationManager.Get("App_LibraryUpdateFailed"), path),
                 LibraryUpdateException => LocalizationManager.Get("Error_RecoveryBackupFailed"),
@@ -122,6 +116,27 @@ public partial class App : Application
             Shutdown(1);
 #endif
         }
+    }
+
+    private sealed class InvalidProfilePathException : Exception;
+
+    private static StoragePaths ResolvePaths(string[] args)
+    {
+#if ANIMAN_PERF
+        return Performance.Profile;
+#else
+        const string option = "--profile-dir";
+        var index = Array.IndexOf(args, option);
+        if (index < 0)
+            return StoragePaths.ForRoot(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AniMan"));
+
+        if (index + 1 >= args.Length || index != Array.LastIndexOf(args, option) ||
+            !Path.IsPathFullyQualified(args[index + 1]))
+            throw new InvalidProfilePathException();
+
+        return StoragePaths.ForRoot(Path.GetFullPath(args[index + 1]));
+#endif
     }
 
     private static void ApplyXmlLanguageMetadata()
@@ -307,10 +322,10 @@ public partial class App : Application
         {
             try
             {
-                Process.Start(new ProcessStartInfo(exePath)
-                {
-                    UseShellExecute = true
-                });
+                var start = new ProcessStartInfo(exePath) { UseShellExecute = true };
+                foreach (var argument in Environment.GetCommandLineArgs().Skip(1))
+                    start.ArgumentList.Add(argument);
+                Process.Start(start);
             }
             catch
             {

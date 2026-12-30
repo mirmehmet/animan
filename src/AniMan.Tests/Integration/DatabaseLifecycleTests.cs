@@ -11,6 +11,45 @@ namespace AniMan.Tests.Integration;
 
 public class DatabaseLifecycleTests
 {
+    [Theory]
+    [InlineData("library-v0.2.5.sql", true)]
+    [InlineData("library-v0.5.1.sql", false)]
+    public async Task InitializeAsync_OpensAFileInRollbackJournalMode(string fixture, bool needsBackup)
+    {
+        using var storage = new TestStorage();
+        storage.Paths.CreateFolders();
+        await using (var seed = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = storage.Paths.LibraryDbPath,
+            Pooling = false
+        }.ToString()))
+        {
+            await seed.OpenAsync();
+            await using var command = seed.CreateCommand();
+            command.CommandText = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", fixture));
+            await command.ExecuteNonQueryAsync();
+            command.CommandText = "PRAGMA journal_mode";
+            (await command.ExecuteScalarAsync()).Should().Be("delete");
+        }
+
+        using var services = new ServiceCollection().AddLogging().AddInfrastructure(storage.Paths).BuildServiceProvider();
+        await using var catalog = services.GetRequiredService<IDbContextFactory<CatalogDbContext>>().CreateDbContext();
+        await using var library = services.GetRequiredService<IDbContextFactory<LibraryDbContext>>().CreateDbContext();
+        try
+        {
+            var backup = await services.GetRequiredService<DatabaseLifecycle>().InitializeAsync();
+            (backup is not null).Should().Be(needsBackup);
+            if (needsBackup)
+                File.Exists(backup).Should().BeTrue();
+            (await library.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
+        }
+        finally
+        {
+            SqliteConnection.ClearPool((SqliteConnection)catalog.Database.GetDbConnection());
+            SqliteConnection.ClearPool((SqliteConnection)library.Database.GetDbConnection());
+        }
+    }
+
     [Fact]
     public async Task InitializeAsync_FreshInstallAndRestart_MigratesBothStoresAndKeepsPreferences()
     {

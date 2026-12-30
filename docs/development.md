@@ -10,13 +10,14 @@ dotnet restore AniMan.slnx --locked-mode
 dotnet build AniMan.slnx -c Release --no-restore
 ```
 
-For interactive development, sign in to a separate Windows test account or use a Windows VM with its own working copy. Build there, then launch AniMan and create a small synthetic library with anime, manga, progress, notes, a rating and a title in trash.
+For interactive development, create an isolated profile and populate it with a small synthetic library. Include anime, manga, progress, notes, a rating and a title in trash.
 
 ```powershell
-dotnet run --project src/AniMan/AniMan.csproj -c Release --no-build
+$testProfile = Join-Path ([System.IO.Path]::GetTempPath()) ("AniMan-profile-" + [guid]::NewGuid())
+dotnet run --project src/AniMan/AniMan.csproj -c Release --no-build -- --profile-dir $testProfile
 ```
 
-Debug and Release locate the profile through Windows' `ApplicationData` special folder. Running from a different checkout or working directory still uses `%APPDATA%\AniMan\` for the current Windows account. Use the isolated account for migration, Replace, Empty Trash, Delete All Data and executable startup tests.
+`--profile-dir` takes a fully qualified directory path and is retained when AniMan restarts. Without it, Debug and Release use `%APPDATA%\AniMan\` for the current Windows account regardless of the working directory. Use a fresh test directory or a separate Windows account for migration, Replace, Empty Trash, Delete All Data and executable startup tests.
 
 ## Tests and data checks
 
@@ -50,6 +51,6 @@ For repeatable performance measurements, follow the [performance harness guide](
 dotnet publish src/AniMan/AniMan.csproj -c Release -p:RestoreLockedMode=true -o publish
 ```
 
-The project configures `win-x64`, single-file publishing and a self-contained runtime. The runnable output is `publish/AniMan.exe`. Copy it to the isolated account or VM for a startup check. [CI](../.github/workflows/ci.yml) and the [release workflow](../.github/workflows/release.yml) run locked restore, Release build, tests, the data checks and a NuGet advisory check. Releases use a `v*.*.*` tag on a commit reachable from `main` and ship the executable with a SHA-256 checksum. See [Release notes](release-notes/README.md) for the format used by the workflow.
+The project configures `win-x64`, single-file publishing and a self-contained runtime. Run `& ./publish/AniMan.exe --profile-dir $testProfile` with the isolated profile above for a startup check. [CI](../.github/workflows/ci.yml) and the [release workflow](../.github/workflows/release.yml) run locked restore, Release build, tests, the data checks and a NuGet advisory check. Releases use a `v*.*.*` tag on a commit reachable from `main` and ship the executable with a SHA-256 checksum. See [Release notes](release-notes/README.md) for the format used by the workflow.
 
 See [Architecture](architecture.md) for project boundaries, [Data compatibility](data-compatibility.md) for migration checks and [Backups and recovery](backup-and-recovery.md) for manual recovery validation.

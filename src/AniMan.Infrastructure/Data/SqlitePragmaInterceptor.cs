@@ -23,7 +23,7 @@ public sealed class SqlitePragmaInterceptor : DbConnectionInterceptor
 
     public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)
     {
-        if (IsConfigured(connection)) return;
+        if (!ShouldConfigure(connection)) return;
 
         using var command = connection.CreateCommand();
         command.CommandText = PragmaSql;
@@ -36,7 +36,7 @@ public sealed class SqlitePragmaInterceptor : DbConnectionInterceptor
         ConnectionEndEventData eventData,
         CancellationToken cancellationToken = default)
     {
-        if (IsConfigured(connection)) return;
+        if (!ShouldConfigure(connection)) return;
 
         await using var command = connection.CreateCommand();
         command.CommandText = PragmaSql;
@@ -44,8 +44,12 @@ public sealed class SqlitePragmaInterceptor : DbConnectionInterceptor
         MarkConfigured(connection);
     }
 
-    private bool IsConfigured(DbConnection connection) =>
-        connection is SqliteConnection { Handle: { } handle } && _configured.TryGetValue(handle, out _);
+    // EF Core opens a read-only connection to inspect existing database files. Switching
+    // a database from rollback journaling to WAL requires a writable connection.
+    private bool ShouldConfigure(DbConnection connection) =>
+        connection is SqliteConnection { Handle: { } handle } sqlite &&
+        !_configured.TryGetValue(handle, out _) &&
+        new SqliteConnectionStringBuilder(sqlite.ConnectionString).Mode != SqliteOpenMode.ReadOnly;
 
     private void MarkConfigured(DbConnection connection)
     {

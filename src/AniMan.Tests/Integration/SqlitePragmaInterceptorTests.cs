@@ -5,7 +5,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AniMan.Tests.Integration;
 
+[CollectionDefinition("SQLite pooled handles", DisableParallelization = true)]
+public sealed class SqlitePooledHandlesCollection;
+
 /// <summary>AM-118: the pragmas run once per pooled handle and stay set on it.</summary>
+[Collection("SQLite pooled handles")]
 public sealed class SqlitePragmaInterceptorTests : IDisposable
 {
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"AniMan_pragma_{Guid.NewGuid():N}.db");
