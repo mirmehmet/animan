@@ -288,21 +288,6 @@ public sealed class AniListClient(
         string query, object variables, CancellationToken ct) =>
         PostAsync<AniListMediaData>(query, variables, ct);
 
-    /// <summary>The start of an error response body, for the log; never throws.</summary>
-    private static async Task<string> ReadBodyForLogAsync(HttpResponseMessage response, CancellationToken ct)
-    {
-        const int maxLength = 500;
-        try
-        {
-            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            return body.Length <= maxLength ? body : body[..maxLength] + "…";
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return "(body unreadable)";
-        }
-    }
-
     private async Task<Result<T>> PostAsync<T>(string query, object variables, CancellationToken ct)
     {
         try
@@ -320,11 +305,10 @@ public sealed class AniListClient(
                 }
 
                 // 400 means AniList rejected our query (e.g. its schema changed), not that the
-                // title is missing (AM-037): report it as a failure and log what AniList said.
+                // title is missing (AM-037): the response body can echo user input.
                 if (response.StatusCode == HttpStatusCode.BadRequest)
                 {
-                    logger.LogError("AniList rejected the query ({Status}): {Body}",
-                        response.StatusCode, await ReadBodyForLogAsync(response, ct).ConfigureAwait(false));
+                    logger.LogError("AniList rejected the query ({Status})", response.StatusCode);
                     return Result<T>.Failure("AniList rejected the request.");
                 }
 
@@ -351,7 +335,7 @@ public sealed class AniListClient(
                 if (payload?.Errors is { Count: > 0 } errors)
                 {
                     var message = errors[0].Message ?? "unknown GraphQL error";
-                    logger.LogWarning("AniList returned an error: {Message}", message);
+                    logger.LogWarning("AniList returned {Count} GraphQL errors", errors.Count);
                     return Result<T>.Failure($"AniList error: {message}");
                 }
 

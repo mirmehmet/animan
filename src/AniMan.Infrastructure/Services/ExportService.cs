@@ -196,8 +196,8 @@ public sealed class ExportService : IExportService
             {
                 TryDeleteTempFile(tmpPath);
                 _logger.LogWarning(
-                    "Export to {Path} exceeded the maximum backup size of {Limit} bytes",
-                    filePath, _maxBackupSizeBytes);
+                    "Export exceeded the maximum backup size of {Limit} bytes",
+                    _maxBackupSizeBytes);
                 return Result.Failure("Backup file is too large.", ErrorKind.BackupTooLarge);
             }
 
@@ -216,7 +216,7 @@ public sealed class ExportService : IExportService
             {
                 TryDeleteTempFile(tmpPath);
                 _logger.LogError(
-                    "Exported backup verification failed for {Path}: {Error}", filePath, verified.Error);
+                    "Exported backup verification failed ({Kind})", verified.Kind);
                 var kind = verified.Kind == ErrorKind.BackupTooLarge ? ErrorKind.BackupTooLarge : ErrorKind.ExportFailed;
                 return Result.Failure("Exported backup failed verification.", kind);
             }
@@ -227,8 +227,8 @@ public sealed class ExportService : IExportService
                 {
                     TryDeleteTempFile(tmpPath);
                     _logger.LogError(
-                        "Exported backup verification mismatch for {Path}: expected {Expected} valid items, got {Actual} valid and {Errors} invalid",
-                        filePath, exportedCount, check.ValidCount, check.Errors.Count);
+                        "Exported backup verification mismatch: expected {Expected} valid items, got {Actual} valid and {Errors} invalid",
+                        exportedCount, check.ValidCount, check.Errors.Count);
                     return Result.Failure("Exported backup failed verification.", ErrorKind.ExportFailed);
                 }
             }
@@ -239,7 +239,7 @@ public sealed class ExportService : IExportService
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
             Report(progress, ExportStage.Verifying, 1, exportedCount, exportedCount);
-            _logger.LogInformation("Exported and verified {Count} library items to {Path}", exportedCount, filePath);
+            _logger.LogInformation("Exported and verified {Count} library items", exportedCount);
             return Result.Success();
         }
         catch (OperationCanceledException)
@@ -250,7 +250,7 @@ public sealed class ExportService : IExportService
         catch (Exception ex)
         {
             TryDeleteTempFile(tmpPath);
-            _logger.LogError(ex, "Export to {Path} failed", filePath);
+            _logger.LogError(ex, "Export failed");
             return Result.Failure("Export failed. Check the log file for details.", ErrorKind.ExportFailed);
         }
     }
@@ -272,7 +272,7 @@ public sealed class ExportService : IExportService
 
     private readonly record struct PendingCover(int LibraryItemId, int MalId, MediaType MediaType, string Url);
 
-    private sealed class PreparedBackupReview(string filePath, BackupValidation validation)
+    private sealed class PreparedBackupReview(BackupValidation validation)
         : BackupReview(
             validation.ValidCount,
             validation.Errors.Select(e => new BackupRowError(e.Row, e.Field)).ToList(),
@@ -280,7 +280,6 @@ public sealed class ExportService : IExportService
             validation.MissingMetadataRows.Count,
             validation.DateOrderWarnings.Count)
     {
-        public string FilePath { get; } = filePath;
         public BackupValidation Validation { get; } = validation;
 
         protected override void Dispose(bool disposing)
@@ -312,12 +311,12 @@ public sealed class ExportService : IExportService
             if (!read.IsSuccess)
                 return Result<BackupReview>.Failure(read.Error!, read.Kind);
 
-            return Result<BackupReview>.Success(new PreparedBackupReview(filePath, read.Value!));
+            return Result<BackupReview>.Success(new PreparedBackupReview(read.Value!));
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Inspecting backup {Path} failed", filePath);
+            _logger.LogError(ex, "Inspecting backup failed");
             return Result<BackupReview>.Failure("Backup file may be invalid or unreadable.", ErrorKind.BackupInvalid);
         }
     }
@@ -393,7 +392,7 @@ public sealed class ExportService : IExportService
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Checking merge conflicts for {Path} failed", prepared.FilePath);
+            _logger.LogError(ex, "Checking merge conflicts failed");
             return Result<IReadOnlyList<MergeConflict>>.Failure(
                 "Could not inspect the local library for merge conflicts.", ErrorKind.LocalData);
         }
@@ -417,13 +416,13 @@ public sealed class ExportService : IExportService
                 return Result<ImportSummary>.Failure(read.Error!, read.Kind);
 
             using var backup = read.Value!;
-            return await ImportValidatedAsync(backup, filePath, mode, progress, conflictResolutions: null, ct)
+            return await ImportValidatedAsync(backup, mode, progress, conflictResolutions: null, ct)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Import from {Path} failed", filePath);
+            _logger.LogError(ex, "Import failed");
             return Result<ImportSummary>.Failure("Import failed. The backup file may be invalid or unreadable.", ErrorKind.BackupInvalid);
         }
     }
@@ -440,11 +439,11 @@ public sealed class ExportService : IExportService
                 "Backup review was not created by ExportService.", ErrorKind.BackupInvalid));
         }
 
-        return ImportValidatedAsync(prepared.Validation, prepared.FilePath, mode, progress, conflictResolutions, ct);
+        return ImportValidatedAsync(prepared.Validation, mode, progress, conflictResolutions, ct);
     }
 
     private async Task<Result<ImportSummary>> ImportValidatedAsync(
-        BackupValidation backup, string sourcePath, ImportMode mode,
+        BackupValidation backup, ImportMode mode,
         IProgress<ImportProgress>? progress,
         IReadOnlyDictionary<MediaKey, MergeConflictAction>? conflictResolutions,
         CancellationToken ct)
@@ -467,7 +466,7 @@ public sealed class ExportService : IExportService
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Saving imported items ({Mode}) from {Path} failed", mode, sourcePath);
+            _logger.LogError(ex, "Saving imported items ({Mode}) failed", mode);
             return Result<ImportSummary>.Failure("Could not save imported items to the library.", ErrorKind.LocalData);
         }
 
@@ -478,7 +477,7 @@ public sealed class ExportService : IExportService
         // The library is committed from here on. A failure below (downloading covers, saving
         // their paths, sweeping old files) must not report the import as an invalid backup
         // (AM-044): the items are in; only their covers are missing, and the summary says so.
-        var coversSaved = await FinishCoversAsync(batch, mode, sourcePath, progress, ct).ConfigureAwait(false);
+        var coversSaved = await FinishCoversAsync(batch, mode, progress, ct).ConfigureAwait(false);
         var coversFailed = batch.UntrustedCovers + batch.PendingCovers.Count - coversSaved;
 
         // With covers, the last cover report already reached 1.0 with its counts. Without
@@ -486,8 +485,8 @@ public sealed class ExportService : IExportService
         if (batch.PendingCovers.Count == 0)
             Report(progress, ImportStage.Saving, 1, totalValid, totalValid);
         _logger.LogInformation(
-            "Imported {Count} items ({Mode}) from {Path}; {Restored} restored, {Skipped} skipped, {CoversFailed} covers failed",
-            batch.Imported, mode, sourcePath, batch.Restored, batch.Skipped, coversFailed);
+            "Imported {Count} items ({Mode}); {Restored} restored, {Skipped} skipped, {CoversFailed} covers failed",
+            batch.Imported, mode, batch.Restored, batch.Skipped, coversFailed);
         return Result<ImportSummary>.Success(new ImportSummary(batch.Imported, batch.Skipped, coversFailed, batch.Restored));
     }
 
@@ -768,7 +767,7 @@ public sealed class ExportService : IExportService
     /// Returns how many covers were saved; a failure is logged, not thrown, as the items are already in.
     /// </summary>
     private async Task<int> FinishCoversAsync(
-        ImportBatch batch, ImportMode mode, string filePath, IProgress<ImportProgress>? progress, CancellationToken ct)
+        ImportBatch batch, ImportMode mode, IProgress<ImportProgress>? progress, CancellationToken ct)
     {
         var coversSaved = 0;
         try
@@ -791,7 +790,7 @@ public sealed class ExportService : IExportService
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Import from {Path} saved the library, but finishing its covers failed", filePath);
+            _logger.LogError(ex, "Import saved the library, but finishing its covers failed");
         }
         return coversSaved;
     }

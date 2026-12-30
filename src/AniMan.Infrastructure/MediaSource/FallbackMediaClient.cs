@@ -51,7 +51,7 @@ public sealed class FallbackMediaClient(
 
         logger.LogInformation(
             "GetAnimeStreamingAsync: primary source {Reason} for anime {Id} — falling back to secondary",
-            primaryResult.IsSuccess ? "returned no streaming platforms" : $"failed ({primaryResult.Error})",
+            primaryResult.IsSuccess ? "returned no streaming platforms" : "failed",
             malId);
 
         var secondaryResult = await secondary.GetAnimeStreamingAsync(malId, ct).ConfigureAwait(false);
@@ -97,7 +97,7 @@ public sealed class FallbackMediaClient(
 
         logger.LogInformation(
             "{Operation}: primary source failed ({Error}) — falling back to the secondary source",
-            operation, primaryResult.Error);
+            operation, primaryResult.Kind);
 
         var secondaryResult = await call(secondary).ConfigureAwait(false);
         if (secondaryResult.IsSuccess)
@@ -108,7 +108,7 @@ public sealed class FallbackMediaClient(
 
         logger.LogWarning(
             "{Operation}: both sources failed (primary: {PrimaryError}; secondary: {SecondaryError})",
-            operation, primaryResult.Error, secondaryResult.Error);
+            operation, primaryResult.Kind, secondaryResult.Kind);
 
         return primaryResult;
     }

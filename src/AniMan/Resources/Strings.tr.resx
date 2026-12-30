@@ -273,7 +273,7 @@
   <data name="Settings_DataSource" xml:space="preserve"><value>Veri kaynağı</value></data>
   <data name="Settings_StartupPage" xml:space="preserve"><value>Başlangıç sayfası</value></data>
   <data name="Settings_Export" xml:space="preserve"><value>Dışa aktar</value></data>
-  <data name="Settings_ExportDesc" xml:space="preserve"><value>Kütüphanenin yedeğini kaydet</value></data>
+  <data name="Settings_ExportDesc" xml:space="preserve"><value>.AniMan yedeği şifrelenmemiş JSON biçimindedir. Dosyaya erişen herkes kütüphaneni ve notlarını okuyabilir.</value></data>
   <data name="Settings_Import" xml:space="preserve"><value>İçe aktar</value></data>
   <data name="Settings_ImportDesc" xml:space="preserve"><value>Yedek dosyadan geri yükle (yeniden başlatma gerekir)</value></data>
   <data name="Settings_Trash" xml:space="preserve"><value>Çöp kutusu</value></data>

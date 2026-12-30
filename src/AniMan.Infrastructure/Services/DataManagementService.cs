@@ -32,7 +32,7 @@ public sealed class DataManagementService(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "Could not count automatic recovery backups in {Path}", storagePaths.BackupsPath);
+            logger.LogWarning(ex, "Could not count automatic recovery backups");
             return Task.FromResult(Result<int>.Failure("Could not inspect recovery backups.", ErrorKind.LocalData));
         }
     }
@@ -137,7 +137,7 @@ public sealed class DataManagementService(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "Could not enumerate {Label} files in {Path} during reset", label, directory);
+            logger.LogWarning(ex, "Could not enumerate {Label} files during reset", label);
             return (0, 1);
         }
 
@@ -153,7 +153,7 @@ public sealed class DataManagementService(
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 failed++;
-                logger.LogWarning(ex, "Could not delete {Label} file {Path} during reset", label, file);
+                logger.LogWarning(ex, "Could not delete {Label} file during reset", label);
             }
         }
         return (deleted, failed);
@@ -168,7 +168,7 @@ public sealed class DataManagementService(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "Could not enumerate automatic recovery backups in {Path} during reset", storagePaths.BackupsPath);
+            logger.LogWarning(ex, "Could not enumerate automatic recovery backups during reset");
             return deleteRecoveryBackups ? (0, 1, 0) : (0, 0, 0);
         }
 
@@ -187,7 +187,7 @@ public sealed class DataManagementService(
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 failed++;
-                logger.LogWarning(ex, "Could not delete automatic recovery backup {Path} during reset", file);
+                logger.LogWarning(ex, "Could not delete automatic recovery backup during reset");
             }
         }
         return (deleted, failed, failed);

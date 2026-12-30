@@ -67,7 +67,7 @@ public sealed class SnapshotBackfillService(
                 {
                     failed++;
                     consecutiveFailures++;
-                    logger.LogDebug("Snapshot backfill: item {Id} failed: {Error}", libraryItemId, result.Error);
+                    logger.LogDebug("Snapshot backfill: item {Id} failed ({Kind})", libraryItemId, result.Kind);
                     if (consecutiveFailures >= MaxConsecutiveFailures)
                     {
                         logger.LogWarning(

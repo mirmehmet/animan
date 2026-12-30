@@ -62,7 +62,7 @@ public sealed class CatalogService : ICatalogService
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "SearchAnime failed for '{Query}'", query);
+            _logger.LogError(ex, "SearchAnime failed");
             return Result<IReadOnlyList<CachedAnime>>.Failure("Search failed. Please try again.");
         }
     }
@@ -83,7 +83,7 @@ public sealed class CatalogService : ICatalogService
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "SearchManga failed for '{Query}'", query);
+            _logger.LogError(ex, "SearchManga failed");
             return Result<IReadOnlyList<CachedManga>>.Failure("Search failed. Please try again.");
         }
     }

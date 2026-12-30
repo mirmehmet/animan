@@ -21,7 +21,7 @@ public static class SafeBrowserLauncher
         if (!HttpUrlGuard.IsLaunchableWebUrl(url, allowLocalNetwork, out var uri))
         {
             Log.ForContext(typeof(SafeBrowserLauncher))
-                .Warning("Blocked browser launch for disallowed URL: {Url}", url);
+                .Warning("Blocked browser launch for disallowed URL");
             return false;
         }
 
@@ -36,7 +36,7 @@ public static class SafeBrowserLauncher
         catch (Exception ex)
         {
             Log.ForContext(typeof(SafeBrowserLauncher))
-                .Warning(ex, "Failed to launch external browser for {Url}", uri.AbsoluteUri);
+                .Warning(ex, "Failed to launch external browser");
             return false;
         }
     }

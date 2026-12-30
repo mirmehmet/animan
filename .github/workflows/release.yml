@@ -62,14 +62,7 @@ jobs:
 
       - name: Check for vulnerable packages
         shell: pwsh
-        run: |
-          $report = dotnet list AniMan.slnx package --vulnerable --include-transitive 2>&1 | Out-String
-          Write-Output $report
-          if ($LASTEXITCODE -ne 0) { Write-Error "dotnet list package failed"; exit 1 }
-          if ($report -match 'has the following vulnerable packages') {
-            Write-Error "Vulnerable NuGet packages found (see the list above)."
-            exit 1
-          }
+        run: ./.github/scripts/Check-Packages.ps1
 
       # Single file, self-contained and win-x64 come from AniMan.csproj. Passing them here
       # as global properties would also apply them to the library projects and break the

@@ -64,7 +64,7 @@ public static class CoverImageLoader
         }
         catch (Exception ex)
         {
-            Log.Debug(ex, "Cover download failed: {Url}", uri);
+            Log.Debug(ex, "Cover download failed");
             return null;
         }
     }
@@ -109,7 +109,7 @@ public static class CoverImageLoader
         catch (Exception ex)
         {
             // A corrupt or unreadable file stays blank until the cover is refreshed — say which one.
-            Log.Warning(ex, "Cover file could not be decoded: {Path}", path);
+            Log.Warning(ex, "Cover file could not be decoded");
             return null;
         }
     }
@@ -147,7 +147,7 @@ public static class CoverImageLoader
         }
         catch (Exception ex)
         {
-            Log.Warning(ex, "Downloaded cover could not be decoded ({Bytes} bytes, {Url})", bytes.Length, urlKey);
+            Log.Warning(ex, "Downloaded cover could not be decoded ({Bytes} bytes)", bytes.Length);
             return null;
         }
     }

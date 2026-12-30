@@ -151,7 +151,7 @@ public sealed class TenraiClient : IMediaSourceClient
                 () => _pipeline.ExecuteAsync(
                     async token =>
                     {
-                        _logger.LogDebug("GET {Url}", relativeUrl);
+                        _logger.LogDebug("Sending Tenrai request");
                         return await _http.GetAsync(relativeUrl, token).ConfigureAwait(false);
                     }, ct).AsTask(),
                 ct).ConfigureAwait(false);
@@ -160,7 +160,7 @@ public sealed class TenraiClient : IMediaSourceClient
             // fall through to the generic "could not reach the API" handler below.
             if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest)
             {
-                _logger.LogWarning("Tenrai returned {Status} for {Url}", response.StatusCode, relativeUrl);
+                _logger.LogWarning("Tenrai returned {Status}", response.StatusCode);
                 return Result<T>.Failure("Not found on MyAnimeList.", ErrorKind.NotFound);
             }
 
@@ -168,13 +168,13 @@ public sealed class TenraiClient : IMediaSourceClient
             // kind that tells the user whose side the problem is on.
             if ((int)response.StatusCode >= 500)
             {
-                _logger.LogWarning("Tenrai returned {Status} for {Url}", response.StatusCode, relativeUrl);
+                _logger.LogWarning("Tenrai returned {Status}", response.StatusCode);
                 return Result<T>.Failure("The MyAnimeList data service is not responding right now.", ErrorKind.ServiceUnavailable);
             }
 
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                _logger.LogWarning("Tenrai returned {Status} for {Url}", response.StatusCode, relativeUrl);
+                _logger.LogWarning("Tenrai returned {Status}", response.StatusCode);
                 return Result<T>.Failure("Too many requests to Tenrai.", ErrorKind.RateLimited);
             }
 
@@ -193,25 +193,25 @@ public sealed class TenraiClient : IMediaSourceClient
         }
         catch (OperationCanceledException)
         {
-            _logger.LogWarning("Tenrai request timed out: {Url}", relativeUrl);
+            _logger.LogWarning("Tenrai request timed out");
             return Result<T>.Failure("The Tenrai request timed out.", ErrorKind.Timeout);
         }
         catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
         {
             // The answer was bigger than the client's MaxResponseContentBufferSize: not a
             // connection problem, so it must not be reported as "offline".
-            _logger.LogWarning(ex, "Tenrai answer exceeded the size limit: {Url}", relativeUrl);
+            _logger.LogWarning(ex, "Tenrai answer exceeded the size limit");
             return Result<T>.Failure("Tenrai sent an unexpectedly large answer.");
         }
         catch (HttpRequestException ex) when (ex.StatusCode is null)
         {
             // No HTTP answer at all: offline, DNS failure, refused or reset connection.
-            _logger.LogWarning(ex, "Tenrai could not be reached: {Url}", relativeUrl);
+            _logger.LogWarning(ex, "Tenrai could not be reached");
             return Result<T>.Failure("Could not reach Tenrai.", ErrorKind.NoConnection);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Tenrai request failed: {Url}", relativeUrl);
+            _logger.LogError(ex, "Tenrai request failed");
             return Result<T>.Failure("Tenrai request failed.");
         }
     }

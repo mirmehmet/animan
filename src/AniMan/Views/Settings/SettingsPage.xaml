@@ -90,7 +90,7 @@
                 <ui:CardControl.Header>
                     <StackPanel>
                         <TextBlock Text="{loc:Loc Settings_Export}" FontSize="14" FontWeight="SemiBold"/>
-                        <TextBlock Text="{loc:Loc Settings_ExportDesc}" FontSize="12"
+                        <TextBlock Text="{loc:Loc Settings_ExportDesc}" FontSize="12" TextWrapping="Wrap" MaxWidth="410" HorizontalAlignment="Left"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                         <TextBlock Text="{Binding LastBackupText}" FontSize="12" Margin="0,2,0,0"
                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>

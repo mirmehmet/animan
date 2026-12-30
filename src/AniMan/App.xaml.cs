@@ -249,7 +249,7 @@ public partial class App : Application
     {
         var backup = await Services.GetRequiredService<DatabaseLifecycle>().InitializeAsync();
         if (backup is not null)
-            AppLogger.Information("Library backed up before update: {Path}", backup);
+            AppLogger.Information("Library backed up before update");
     }
 
     private static void ConfigureSerilog()
@@ -267,13 +267,13 @@ public partial class App : Application
             .MinimumLevel.Override("System", Serilog.Events.LogEventLevel.Warning)
             .Enrich.FromLogContext()
             .WriteTo.File(
+                new Diagnostics.PrivateLogFormatter(),
                 Path.Combine(Paths.LogsPath, "AniMan_.log"),
                 rollingInterval: RollingInterval.Day,
                 retainedFileCountLimit: 7,
                 fileSizeLimitBytes: maxFileSizeBytes,
                 rollOnFileSizeLimit: true,
-                shared: true,
-                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}")
+                shared: true)
             .CreateLogger();
     }
 

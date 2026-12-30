@@ -151,7 +151,7 @@ public sealed class CoverStore(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "Could not delete cover file {Path}", filePath);
+            logger.LogWarning(ex, "Could not delete cover file");
         }
     }
 }

@@ -87,7 +87,8 @@ public static class ServiceCollectionExtensions
             client.MaxResponseContentBufferSize = MaxCoverResponseBytes;
             client.DefaultRequestHeaders.UserAgent.ParseAdd(
                 $"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AniMan/{AppVersion()}");
-        }).ConfigurePrimaryHttpMessageHandler(CreateCoverHandler);
+        }).ConfigurePrimaryHttpMessageHandler(CreateCoverHandler)
+            .AddHttpMessageHandler(() => new Http.CoverRedirectHandler());
 
         services.AddSingleton<CoverStore>();
         services.AddSingleton<BackgroundWork>(); // fire-and-forget work, stopped on exit (App.OnExit)
@@ -145,7 +146,7 @@ public static class ServiceCollectionExtensions
     {
         UseProxy = false,
         AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
-        MaxAutomaticRedirections = 5,
+        AllowAutoRedirect = false, // CoverRedirectHandler validates each destination.
         ConnectCallback = ConnectSafeExternalAsync
     };
 

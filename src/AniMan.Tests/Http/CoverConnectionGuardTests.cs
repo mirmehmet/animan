@@ -25,6 +25,7 @@ public class CoverConnectionGuardTests
         using var handler = ServiceCollectionExtensions.CreateCoverHandler();
 
         handler.UseProxy.Should().BeFalse();
+        handler.AllowAutoRedirect.Should().BeFalse();
     }
 
     [Theory]

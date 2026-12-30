@@ -273,7 +273,7 @@
   <data name="Settings_DataSource" xml:space="preserve"><value>Data Source</value></data>
   <data name="Settings_StartupPage" xml:space="preserve"><value>Startup Page</value></data>
   <data name="Settings_Export" xml:space="preserve"><value>Export Data</value></data>
-  <data name="Settings_ExportDesc" xml:space="preserve"><value>Save a backup of your library</value></data>
+  <data name="Settings_ExportDesc" xml:space="preserve"><value>The .AniMan file is unencrypted JSON. Anyone with the file can read your library and notes.</value></data>
   <data name="Settings_Import" xml:space="preserve"><value>Import Data</value></data>
   <data name="Settings_ImportDesc" xml:space="preserve"><value>Restore from a backup file (requires restart)</value></data>
   <data name="Settings_Trash" xml:space="preserve"><value>Trash</value></data>
