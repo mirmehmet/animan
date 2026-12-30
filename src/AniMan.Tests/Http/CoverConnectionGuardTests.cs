@@ -26,6 +26,15 @@ public class CoverConnectionGuardTests
 
         handler.UseProxy.Should().BeFalse();
         handler.AllowAutoRedirect.Should().BeFalse();
+        handler.UseCookies.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ApiHandler_DoesNotFollowRedirectsOrStoreCookies()
+    {
+        using var handler = ServiceCollectionExtensions.CreateApiHandler();
+        handler.AllowAutoRedirect.Should().BeFalse();
+        handler.UseCookies.Should().BeFalse();
     }
 
     [Theory]

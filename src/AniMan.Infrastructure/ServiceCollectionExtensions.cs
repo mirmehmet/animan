@@ -110,11 +110,16 @@ public static class ServiceCollectionExtensions
     /// changes; the factory then never needs to replace it. Proxy settings stay the system's.
     /// </summary>
     private static IHttpClientBuilder UseLongLivedHandler(this IHttpClientBuilder builder) => builder
-        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-        {
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5)
-        })
+        .ConfigurePrimaryHttpMessageHandler(CreateApiHandler)
         .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+
+    // The two API clients use fixed HTTPS endpoints and do not need a session.
+    internal static SocketsHttpHandler CreateApiHandler() => new()
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    };
 
     /// <summary>
     /// The running app's version for the User-Agent (AM-107: it said 1.0 whatever the release),
@@ -145,6 +150,7 @@ public static class ServiceCollectionExtensions
     internal static SocketsHttpHandler CreateCoverHandler() => new()
     {
         UseProxy = false,
+        UseCookies = false,
         AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
         AllowAutoRedirect = false, // CoverRedirectHandler validates each destination.
         ConnectCallback = ConnectSafeExternalAsync

@@ -161,7 +161,7 @@ public sealed class NoteMarkdownView : StackPanel
             run.SetResourceReference(TextElement.BackgroundProperty, "SubtleFillColorSecondaryBrush");
         }
 
-        if (inline.Url is not { } url) return run;
+        if (inline.Url is not { } url || !HttpUrlGuard.IsLaunchableWebUrl(url, false, out _)) return run;
 
         var link = new Hyperlink(run) { ToolTip = url };
         link.SetResourceReference(TextElement.ForegroundProperty, "BrandAccentBrush");

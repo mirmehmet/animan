@@ -124,6 +124,12 @@ public class HttpUrlGuardTests
     [InlineData("https://www.crunchyroll.com/series/x", false, true)]
     [InlineData("http://192.168.1.10:32400/web", false, false)]
     [InlineData("http://localhost:8096/", false, false)]
+    [InlineData("http://www.netflix.com/", false, false)]
+    [InlineData("http://example.org/", true, false)]
+    [InlineData("https://example.org:8443/", false, false)]
+    [InlineData("http://nas.local:8096/", true, true)]
+    [InlineData("http://169.254.169.254/", true, false)]
+    [InlineData("https://intranet/", false, false)]
     [InlineData("http://192.168.1.10:32400/web", true, true)]   // the user's own home server link
     [InlineData("file:///C:/Windows/win.ini", true, false)]     // never, whoever stored it
     [InlineData("javascript:alert(1)", true, false)]
@@ -162,11 +168,32 @@ public class HttpUrlGuardTests
         HttpUrlGuard.DisplayHost(url).Should().Be(expected);
     }
 
+    [Fact]
+    public void Streaming_OnlyDirectUserLinksCanOpenLocalAddresses()
+    {
+        const string local = "http://192.168.1.10:8096/";
+        HttpUrlGuard.ResolveStreamingUrl(local, true, out var direct).Should().Be(local);
+        direct.Should().BeTrue();
+        HttpUrlGuard.ResolveStreamingUrl("https://click.justwatch.com/a?r=" + local, true, out _).Should().BeNull();
+        HttpUrlGuard.ResolveStreamingUrl("https://click.justwatch.com/a?r=https://other.example/", true,
+            out var trusted).Should().Be("https://other.example/");
+        trusted.Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("https://click.justwatch.com/a?cx=eyJzY2hl&r=https%3A%2F%2Fwww.netflix.com%2Ftitle%2F1&uct_country=us",
         "https://www.netflix.com/title/1")]
     [InlineData("https://click.justwatch.com/a?r=https%3A%2F%2Fwww.hulu.com%2Fwatch%2Fx", "https://www.hulu.com/watch/x")]
     [InlineData("https://click.justwatch.com/a?cx=eyJzY2hl&uct_country=us", null)]                    // no target
+    [InlineData("https://click.justwatch.com/a?r=http%3A%2F%2F127.0.0.1", null)]
+    [InlineData("https://click.justwatch.com/a?r=http%3A%2F%2Fwww.netflix.com", null)]
+    [InlineData("https://click.justwatch.com/a?r=https://www.netflix.com:8080/x", null)]
+    [InlineData("http://click.justwatch.com/a?r=https://www.netflix.com/x", null)]
+    [InlineData("https://click.justwatch.com/a?r=https://first.example&r=https://second.example", null)]
+    [InlineData("https://click.justwatch.com/a?r=https://user@www.netflix.com/", null)]
+    [InlineData("https://click.justwatch.com/a?r=https://click.justwatch.com/a", null)]
+    [InlineData("https://click.justwatch.com/unrelated?r=https://www.netflix.com", null)]
+    [InlineData("https://www.justwatch.com/a?r=https://www.netflix.com", null)]
     [InlineData("https://click.justwatch.com/a?r=javascript%3Aalert(1)", null)]                       // not a web URL
     [InlineData("https://click.justwatch.com/a?ref=https%3A%2F%2Fwww.netflix.com", null)]             // "ref" is not "r"
     [InlineData("https://justwatch.example/a?r=https%3A%2F%2Fwww.netflix.com", null)]                 // not JustWatch

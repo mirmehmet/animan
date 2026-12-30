@@ -12,56 +12,32 @@ internal sealed class DetailStreaming(ICatalogService catalog)
         var badges = new List<StreamingBadgeViewModel>();
         var seenPlatforms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        if (overrides is { Count: > 0 })
+        void AddBadge(string? name, string? url, bool userLink)
         {
-            foreach (var o in overrides)
+            if (string.IsNullOrWhiteSpace(name)) return;
+            var target = HttpUrlGuard.ResolveStreamingUrl(url, userLink, out var directUserLink);
+            if (!string.IsNullOrWhiteSpace(url) && target is null) return;
+            name = name.Trim();
+            if (!seenPlatforms.Add(name)) return;
+
+            badges.Add(new StreamingBadgeViewModel
             {
-                if (string.IsNullOrWhiteSpace(o.PlatformName))
-                    continue;
-
-                var safeUrl = HttpUrlGuard.SanitizeWebUrl(o.Url);
-                if (!string.IsNullOrWhiteSpace(o.Url) && safeUrl is null)
-                    continue;
-
-                var name = o.PlatformName.Trim();
-                if (seenPlatforms.Add(name))
-                {
-                    badges.Add(new StreamingBadgeViewModel
-                    {
-                        Name = name,
-                        Url = safeUrl,
-                        IsUserLink = true,
-                        Background = StreamingPlatformColors.GetBrush(name)
-                    });
-                }
-            }
+                Name = name,
+                Url = target,
+                IsUserLink = directUserLink,
+                Background = StreamingPlatformColors.GetBrush(name)
+            });
         }
+
+        if (overrides is not null)
+            foreach (var link in overrides)
+                AddBadge(link.PlatformName, link.Url, userLink: true);
 
         var result = await catalog.GetAnimeStreamingAsync(malId, force, ct);
         ct.ThrowIfCancellationRequested();
-        if (result.IsSuccess && result.Value is { Count: > 0 } catalogPlatforms)
-        {
-            foreach (var s in catalogPlatforms)
-            {
-                if (string.IsNullOrWhiteSpace(s.PlatformName))
-                    continue;
-
-                // Cached rows may predate the mapper's LAN filter, so check again here.
-                var safeUrl = HttpUrlGuard.SanitizeExternalWebUrl(s.Url);
-                if (!string.IsNullOrWhiteSpace(s.Url) && safeUrl is null)
-                    continue;
-
-                if (seenPlatforms.Add(s.PlatformName))
-                {
-                    badges.Add(new StreamingBadgeViewModel
-                    {
-                        Name = s.PlatformName,
-                        Url = safeUrl,
-                        Background = StreamingPlatformColors.GetBrush(s.PlatformName)
-                    });
-                }
-            }
-        }
+        if (result.IsSuccess && result.Value is { } catalogPlatforms)
+            foreach (var platform in catalogPlatforms)
+                AddBadge(platform.PlatformName, platform.Url, userLink: false);
 
         return badges;
     }

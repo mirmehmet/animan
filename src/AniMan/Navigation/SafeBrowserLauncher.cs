@@ -5,9 +5,7 @@ using Serilog;
 namespace AniMan.Navigation;
 
 /// <summary>
-/// Opens validated <c>http://</c> and <c>https://</c> URLs in the user's default browser,
-/// blocking non-web schemes (<c>file://</c>, <c>javascript:</c>, UNC paths), and — unless the
-/// link is one the user stored themselves — localhost and LAN addresses. OS shell association
+/// Opens external HTTPS links or explicitly allowed home servers. OS shell association
 /// failures are absorbed cleanly.
 /// </summary>
 public static class SafeBrowserLauncher

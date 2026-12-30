@@ -24,6 +24,18 @@ public class CoverRedirectTests
     private const string Cover = "https://cdn.myanimelist.net/cover.jpg";
 
     [Theory]
+    [InlineData("http://cdn.myanimelist.net/cover.jpg")]
+    [InlineData("https://cdn.myanimelist.net:8443/cover.jpg")]
+    public async Task Cover_OnlySendsStandardHttpsRequests(string url)
+    {
+        var transport = new Redirects();
+        using var client = new HttpClient(new CoverRedirectHandler { InnerHandler = transport });
+        var fetch = () => client.GetByteArrayAsync(url);
+        await fetch.Should().ThrowAsync<HttpRequestException>();
+        transport.Sent.Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData("https://example.org/cover.jpg")]
     [InlineData("http://cdn.myanimelist.net/cover.jpg")]
     [InlineData("https://localhost/cover.jpg")]

@@ -117,6 +117,41 @@ public partial class DetailTests
         badges.Select(b => b.Name).Should().Equal("Netflix", "Other");
         badges[0].IsUserLink.Should().BeTrue();
         badges[0].Url.Should().Be("https://example.org/user");
+        badges[0].NeedsConfirmation.Should().BeTrue();
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Streaming_UsesValidatedTargetForLaunchTooltipAndConfirmation(bool force) => ViewModelTest.Run(async () =>
+    {
+        const string click = "https://click.justwatch.com/a?cx=test&r=";
+        const string target = "https://www.netflix.com/title/123?lang=tr&next=x%2By#part";
+        var catalog = new Mock<ICatalogService>(MockBehavior.Strict);
+        catalog.Setup(c => c.GetAnimeStreamingAsync(27, force, default))
+            .ReturnsAsync(Result<IReadOnlyList<CachedAnimeStreaming>>.Success([
+                new() { PlatformName = "Netflix", Url = click + Uri.EscapeDataString(target) + "&uct_country=tr" },
+                new() { PlatformName = "Other", Url = click + "https%3A%2F%2Fother.example%2Fanime" },
+                new() { PlatformName = "Direct", Url = "https://www.hulu.com/watch/1" }
+            ]));
+
+        var badges = await new DetailStreaming(catalog.Object).LoadAsync(27, force, null, default);
+        badges[0].Url.Should().Be(target);
+        badges[0].DisplayHost.Should().Be("netflix.com");
+        badges[0].NeedsConfirmation.Should().BeFalse();
+        badges[1].Url.Should().Be("https://other.example/anime");
+        badges[1].DisplayHost.Should().Be("other.example");
+        badges[1].NeedsConfirmation.Should().BeTrue();
+        badges[2].Url.Should().Be("https://www.hulu.com/watch/1");
+    });
+
+    [Fact]
+    public Task Streaming_HomeServerRequiresConfirmationAndShowsPort() => ViewModelTest.Run(() =>
+    {
+        var badge = new StreamingBadgeViewModel { Url = "http://192.168.1.2:8096/web", IsUserLink = true };
+        badge.DisplayHost.Should().Be("http://192.168.1.2:8096");
+        badge.NeedsConfirmation.Should().BeTrue();
+        return Task.CompletedTask;
     });
 
     [Fact]

@@ -23,7 +23,7 @@ public static class HttpUrlGuard
             return false;
 
         var trimmed = url.Trim();
-        if (trimmed.StartsWith(@"\\", StringComparison.Ordinal))
+        if (trimmed.Contains('\\') || trimmed.Any(char.IsControl))
             return false;
 
         if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var parsed))
@@ -85,6 +85,25 @@ public static class HttpUrlGuard
                || normalized.EndsWith(".local", StringComparison.OrdinalIgnoreCase);
     }
 
+    // Only standard HTTPS destinations can leave the machine without a local-link opt-in.
+    private static bool IsExternalHttps(Uri uri) =>
+        uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && IsSafeExternalHost(uri) &&
+        uri.HostNameType == UriHostNameType.Dns && uri.IdnHost.TrimEnd('.').Contains('.');
+
+    private static bool IsHomeServer(Uri uri)
+    {
+        var host = uri.DnsSafeHost.TrimEnd('.');
+        if (IsLocalHostname(host)) return true;
+        if (!IPAddress.TryParse(host, out var ip)) return false;
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (IPAddress.IsLoopback(ip)) return true;
+        var bytes = ip.GetAddressBytes();
+        if (ip.AddressFamily == AddressFamily.InterNetworkV6)
+            return (bytes[0] & 0xFE) == 0xFC;
+        return bytes[0] == 10 || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
+            || (bytes[0] == 192 && bytes[1] == 168);
+    }
+
     /// <summary>
     /// The only hosts covers are ever downloaded from. Both sources (Tenrai serves MyAnimeList's
     /// CDN, AniList its own) and every cover AniMan stores use one of these, so any other host
@@ -117,7 +136,7 @@ public static class HttpUrlGuard
     /// (MyAnimeList or AniList, including their subdomains).
     /// </summary>
     public static bool IsTrustedCoverUrl(string? url) =>
-        IsAllowedWebUrl(url, out var uri) && IsSafeExternalHost(uri) && IsOnDomain(uri, TrustedCoverDomains);
+        IsAllowedWebUrl(url, out var uri) && IsExternalHttps(uri) && IsOnDomain(uri, TrustedCoverDomains);
 
     /// <summary>
     /// <c>true</c> when <paramref name="url"/> is a safe external URL on a known streaming
@@ -125,7 +144,7 @@ public static class HttpUrlGuard
     /// the user should see where it goes before it opens.
     /// </summary>
     public static bool IsKnownStreamingUrl(string? url) =>
-        IsAllowedWebUrl(url, out var uri) && IsSafeExternalHost(uri) && IsOnDomain(uri, KnownStreamingDomains);
+        IsAllowedWebUrl(url, out var uri) && IsExternalHttps(uri) && IsOnDomain(uri, KnownStreamingDomains);
 
     /// <summary>
     /// The host as shown to the user ("www." trimmed), or <c>null</c> for an unusable URL.
@@ -140,36 +159,38 @@ public static class HttpUrlGuard
         return host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? host[4..] : host;
     }
 
-    /// <summary>
-    /// The page a JustWatch click link (<c>click.justwatch.com/a?…&amp;r=…</c>) forwards to: its
-    /// URL-encoded <c>r</c> parameter, when that is a valid http(s) URL. <c>null</c> for any other
-    /// link, or a JustWatch link without a usable target. For display only: the browser still
-    /// opens the JustWatch link itself.
-    /// </summary>
-    public static string? JustWatchDestination(string? url)
-    {
-        if (!IsAllowedWebUrl(url, out var uri) || !IsOnDomain(uri, ["justwatch.com"]))
-            return null;
+    private static bool IsJustWatchClick(Uri uri) =>
+        uri.IdnHost.TrimEnd('.').Equals("click.justwatch.com", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Resolve a platform link before applying the badge's display and launch policy.
+    /// A target supplied by a redirector never inherits a user link's LAN permission.</summary>
+    public static string? ResolveStreamingUrl(string? url, bool userLink, out bool directUserLink)
+    {
+        directUserLink = false;
+        if (!IsAllowedWebUrl(url, out var uri)) return null;
+        if (IsJustWatchClick(uri)) return JustWatchDestination(uri);
+        directUserLink = userLink;
+        return IsExternalHttps(uri) || (userLink && IsHomeServer(uri)) ? url!.Trim() : null;
+    }
+
+    public static string? JustWatchDestination(string? url) =>
+        IsAllowedWebUrl(url, out var uri) && IsJustWatchClick(uri) ? JustWatchDestination(uri) : null;
+
+    private static string? JustWatchDestination(Uri uri)
+    {
+        if (!IsExternalHttps(uri) || uri.AbsolutePath.TrimEnd('/') != "/a") return null;
+
+        string? target = null;
         foreach (var pair in uri.Query.TrimStart('?').Split('&'))
         {
-            var separator = pair.IndexOf('=');
-            if (separator <= 0 || !string.Equals(pair[..separator], "r", StringComparison.Ordinal))
-                continue;
-
-            string target;
-            try
-            {
-                target = Uri.UnescapeDataString(pair[(separator + 1)..].Replace('+', ' ')).Trim();
-            }
-            catch (UriFormatException)
-            {
-                return null;
-            }
-            return IsAllowedWebUrl(target, out _) ? target : null;
+            if (!pair.StartsWith("r=", StringComparison.Ordinal)) continue;
+            if (target is not null) return null; // ambiguous destination
+            target = Uri.UnescapeDataString(pair[2..].Replace('+', ' ')).Trim();
         }
 
-        return null;
+        // Decode only the outer parameter. The platform's own query and fragment stay intact.
+        return IsAllowedWebUrl(target, out var destination) && IsExternalHttps(destination)
+            && !IsJustWatchClick(destination) ? target : null;
     }
 
     /// <summary>Exact domain or a subdomain of it; "evilmyanimelist.net" and "myanimelist.net.evil.com" do not match.</summary>
@@ -184,11 +205,11 @@ public static class HttpUrlGuard
     /// <summary>
     /// Decides whether a URL may be opened in the user's browser. Links from upstream data must
     /// point outside the machine and its LAN; links the user stored themselves
-    /// (<paramref name="allowLocalNetwork"/>, e.g. a home media server) only need to be http(s).
+    /// (<paramref name="allowLocalNetwork"/>, e.g. a home media server) can also open a home server after confirmation.
     /// </summary>
     public static bool IsLaunchableWebUrl(
         string? url, bool allowLocalNetwork, [NotNullWhen(true)] out Uri? uri) =>
-        IsAllowedWebUrl(url, out uri) && (allowLocalNetwork || IsSafeExternalHost(uri));
+        IsAllowedWebUrl(url, out uri) && (IsExternalHttps(uri) || (allowLocalNetwork && IsHomeServer(uri)));
 
     /// <summary>
     /// Returns <c>true</c> for loopback, unspecified, RFC1918 private, link-local, CGNAT,
