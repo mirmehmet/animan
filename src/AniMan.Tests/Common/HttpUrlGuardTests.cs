@@ -168,6 +168,28 @@ public class HttpUrlGuardTests
         HttpUrlGuard.DisplayHost(url).Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData("https://crunchyroll.pxf.io/short")]
+    [InlineData("https://crunchyroll.pxf.io/c?u=")]
+    [InlineData("https://crunchyroll.pxf.io/c?u=https://crunchyroll.com/")]
+    [InlineData("https://crunchyroll.pxf.io/c?u=https://store.crunchyroll.com/")]
+    [InlineData("https://crunchyroll.pxf.io/c?u=https://www.crunchyroll.com.example/")]
+    [InlineData("https://crunchyroll.pxf.io/c?u=http://www.crunchyroll.com/")]
+    [InlineData("https://crunchyroll.pxf.io/c?u=https://www.crunchyroll.com:8443/")]
+    [InlineData("https://crunchyroll.pxf.io/c?u=https://name@www.crunchyroll.com/")]
+    [InlineData("https://crunchyroll.pxf.io/c?u=http://localhost:8096/")]
+    [InlineData("https://crunchyroll.pxf.io/c?u=https://www.crunchyroll.com/&u=https://other.example/")]
+    [InlineData("https://crunchyroll.pxf.io/c?u=https://www.crunchyroll.com/&%75=https://other.example/")]
+    [InlineData("https://other.pxf.io/c?u=https://www.crunchyroll.com/")]
+    [InlineData("https://crunchyroll.pxf.io.example/c?u=https://www.crunchyroll.com/")]
+    public void Streaming_UnverifiedAffiliateKeepsOriginalLinkAndPrompt(string url)
+    {
+        var resolved = HttpUrlGuard.ResolveStreamingUrl(url, false, out var direct);
+        resolved.Should().Be(url);
+        direct.Should().BeFalse();
+        HttpUrlGuard.IsKnownStreamingUrl(resolved).Should().BeFalse();
+    }
+
     [Fact]
     public void Streaming_OnlyDirectUserLinksCanOpenLocalAddresses()
     {

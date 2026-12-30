@@ -168,7 +168,25 @@ public static class HttpUrlGuard
     {
         directUserLink = false;
         if (!IsAllowedWebUrl(url, out var uri)) return null;
-        if (IsJustWatchClick(uri)) return JustWatchDestination(uri);
+        if (IsJustWatchClick(uri))
+        {
+            url = JustWatchDestination(uri);
+            if (!IsAllowedWebUrl(url, out uri)) return null;
+            userLink = false;
+        }
+
+        if (uri.IdnHost.Equals("crunchyroll.pxf.io", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!IsExternalHttps(uri)) return null;
+            var target = SingleDestination(uri, "u");
+            // Never trust the affiliate host itself. Unverified links keep the existing prompt.
+            if (IsAllowedWebUrl(target, out var destination) && IsExternalHttps(destination)
+                && destination.IsWellFormedOriginalString()
+                && destination.IdnHost.Equals("www.crunchyroll.com", StringComparison.OrdinalIgnoreCase))
+                return target;
+            return url!.Trim();
+        }
+
         directUserLink = userLink;
         return IsExternalHttps(uri) || (userLink && IsHomeServer(uri)) ? url!.Trim() : null;
     }
@@ -180,17 +198,24 @@ public static class HttpUrlGuard
     {
         if (!IsExternalHttps(uri) || uri.AbsolutePath.TrimEnd('/') != "/a") return null;
 
+        var target = SingleDestination(uri, "r");
+        return IsAllowedWebUrl(target, out var destination) && IsExternalHttps(destination)
+            && !IsJustWatchClick(destination) ? target : null;
+    }
+
+    // Decode one layer only. Reject duplicate or alternate spellings of the destination key.
+    private static string? SingleDestination(Uri uri, string key)
+    {
         string? target = null;
         foreach (var pair in uri.Query.TrimStart('?').Split('&'))
         {
-            if (!pair.StartsWith("r=", StringComparison.Ordinal)) continue;
-            if (target is not null) return null; // ambiguous destination
-            target = Uri.UnescapeDataString(pair[2..].Replace('+', ' ')).Trim();
+            int separator = pair.IndexOf('=');
+            var name = separator < 0 ? pair : pair[..separator];
+            if (!Uri.UnescapeDataString(name).Equals(key, StringComparison.OrdinalIgnoreCase)) continue;
+            if (target is not null || name != key || separator < 0) return null;
+            target = Uri.UnescapeDataString(pair[(separator + 1)..].Replace('+', ' ')).Trim();
         }
-
-        // Decode only the outer parameter. The platform's own query and fragment stay intact.
-        return IsAllowedWebUrl(target, out var destination) && IsExternalHttps(destination)
-            && !IsJustWatchClick(destination) ? target : null;
+        return target;
     }
 
     /// <summary>Exact domain or a subdomain of it; "evilmyanimelist.net" and "myanimelist.net.evil.com" do not match.</summary>

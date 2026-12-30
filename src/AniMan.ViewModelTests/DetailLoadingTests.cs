@@ -145,6 +145,33 @@ public partial class DetailTests
         badges[2].Url.Should().Be("https://www.hulu.com/watch/1");
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Streaming_OpensOnlyVerifiedCrunchyrollTarget(bool viaJustWatch) => ViewModelTest.Run(async () =>
+    {
+        const string target = "https://www.crunchyroll.com/series/ABC/test?lang=tr&next=a%2Bb#episodes";
+        var affiliate = "https://crunchyroll.pxf.io/c/123/456/789?subId1=test&u=" + Uri.EscapeDataString(target);
+        string Wrap(string url) => viaJustWatch
+            ? "https://click.justwatch.com/a?cx=test&r=" + Uri.EscapeDataString(url)
+            : url;
+        var other = "https://crunchyroll.pxf.io/c/123?u=https%3A%2F%2Fwww.netflix.com";
+        var catalog = new Mock<ICatalogService>(MockBehavior.Strict);
+        catalog.Setup(c => c.GetAnimeStreamingAsync(27, false, default))
+            .ReturnsAsync(Result<IReadOnlyList<CachedAnimeStreaming>>.Success([
+                new() { PlatformName = "Crunchyroll", Url = Wrap(affiliate) },
+                new() { PlatformName = "Other", Url = Wrap(other) }
+            ]));
+
+        var badges = await new DetailStreaming(catalog.Object).LoadAsync(27, false, null, default);
+        badges[0].Url.Should().Be(target);
+        badges[0].DisplayHost.Should().Be("crunchyroll.com");
+        badges[0].NeedsConfirmation.Should().BeFalse();
+        badges[1].Url.Should().Be(other);
+        badges[1].DisplayHost.Should().Be("crunchyroll.pxf.io");
+        badges[1].NeedsConfirmation.Should().BeTrue();
+    });
+
     [Fact]
     public Task Streaming_HomeServerRequiresConfirmationAndShowsPort() => ViewModelTest.Run(() =>
     {
